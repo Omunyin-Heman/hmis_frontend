@@ -1,9 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
-import { createVital } from "@/app/lib/api";
+import {
+  createVital,
+  createNursingAssessment,
+  getNursingAssessment,
+  updateNursingAssessment,
+  getActiveDoctors,
+  assignEncounterDoctor,
+  type ActiveDoctor,
+} from "@/app/lib/api";
 
 export default function TriagePage() {
   const params = useSearchParams();
@@ -11,6 +19,123 @@ export default function TriagePage() {
   const encounter = Number(params.get("encounter"));
 
   const [saving, setSaving] = useState(false);
+  const [savingAssessment, setSavingAssessment] = useState(false);
+  const [assessmentSaved, setAssessmentSaved] = useState(false);
+  const [assessmentId, setAssessmentId] = useState<number | null>(null);
+  const [assessmentLoading, setAssessmentLoading] = useState(true);
+  const [assessmentLoadError, setAssessmentLoadError] = useState("");
+  const [vitalsSaved, setVitalsSaved] = useState(false);
+
+  const [doctors, setDoctors] = useState<ActiveDoctor[]>([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(false);
+  const [doctorError, setDoctorError] = useState("");
+  const [selectedDoctor, setSelectedDoctor] = useState("");
+  const [assigningDoctor, setAssigningDoctor] = useState(false);
+  const [assignmentSaved, setAssignmentSaved] = useState(false);
+
+  const [assessment, setAssessment] = useState({
+    general_appearance: "",
+    consciousness: "",
+    mobility: "",
+    hydration: "",
+    nutrition_status: "",
+    fall_risk: false,
+    pressure_ulcer_risk: false,
+    infection_risk: false,
+  });
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadDoctors() {
+      try {
+        setLoadingDoctors(true);
+        setDoctorError("");
+
+        const result = await getActiveDoctors();
+
+        if (mounted) {
+          setDoctors(Array.isArray(result) ? result : []);
+        }
+      } catch (error) {
+        console.error(error);
+        if (mounted) {
+          setDoctorError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load active doctors."
+          );
+        }
+      } finally {
+        if (mounted) setLoadingDoctors(false);
+      }
+    }
+
+    if (Number.isInteger(encounter) && encounter > 0) {
+      loadDoctors();
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, [encounter]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadNursingAssessment() {
+      try {
+        setAssessmentLoading(true);
+        setAssessmentLoadError("");
+
+        const result = await getNursingAssessment(encounter);
+
+        if (!mounted) return;
+
+        const existing = result?.assessment;
+
+        if (existing) {
+          setAssessmentId(existing.id);
+          setAssessment({
+            general_appearance: existing.general_appearance ?? "",
+            consciousness: existing.consciousness ?? "",
+            mobility: existing.mobility ?? "",
+            hydration: existing.hydration ?? "",
+            nutrition_status: existing.nutrition_status ?? "",
+            fall_risk: Boolean(existing.fall_risk),
+            pressure_ulcer_risk: Boolean(existing.pressure_ulcer_risk),
+            infection_risk: Boolean(existing.infection_risk),
+          });
+          setAssessmentSaved(true);
+        } else {
+          setAssessmentId(null);
+          setAssessmentSaved(false);
+        }
+      } catch (error) {
+        console.error(error);
+        if (mounted) {
+          setAssessmentLoadError(
+            error instanceof Error
+              ? error.message
+              : "Unable to check for an existing nursing assessment."
+          );
+        }
+      } finally {
+        if (mounted) setAssessmentLoading(false);
+      }
+    }
+
+    if (Number.isInteger(encounter) && encounter > 0) {
+      loadNursingAssessment();
+    } else {
+      setAssessmentLoading(false);
+      setAssessmentLoadError("A valid encounter is required.");
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, [encounter]);
 
   const [form, setForm] = useState({
     weight: "",
@@ -29,7 +154,21 @@ export default function TriagePage() {
   });
 
   function update(field: string, value: string) {
+    setVitalsSaved(false);
+    setAssignmentSaved(false);
     setForm((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
+  }
+
+  function updateAssessment<K extends keyof typeof assessment>(
+    field: K,
+    value: (typeof assessment)[K]
+  ) {
+    setAssessmentSaved(false);
+    setAssignmentSaved(false);
+    setAssessment((prev) => ({
       ...prev,
       [field]: value,
     }));
@@ -122,12 +261,18 @@ export default function TriagePage() {
     try {
       setSaving(true);
 
+      const { pulse, oxygen_saturation, ...vitalFields } = form;
+
       await createVital({
         encounter,
-        ...form,
+        ...vitalFields,
+        pulse_rate: pulse,
+        spo2: oxygen_saturation,
         bmi,
       });
 
+      setVitalsSaved(true);
+      setAssignmentSaved(false);
       alert("Vitals saved successfully.");
     } catch (error) {
       console.error(error);
@@ -135,6 +280,93 @@ export default function TriagePage() {
       alert("Unable to save vitals.");
     } finally {
       setSaving(false);
+    }
+  }
+
+
+  async function saveNursingAssessment() {
+    if (!Number.isInteger(encounter) || encounter <= 0) {
+      alert("A valid encounter is required before saving the assessment.");
+      return;
+    }
+
+    if (assessmentLoading) {
+      alert("Please wait while the existing nursing assessment is checked.");
+      return;
+    }
+
+    if (assessmentLoadError) {
+      alert("The existing assessment could not be checked. Please resolve the loading error before saving to avoid creating a duplicate.");
+      return;
+    }
+
+    try {
+      setSavingAssessment(true);
+
+      const payload = {
+        encounter,
+        ...assessment,
+        triage_category: triageColour,
+      };
+
+      const saved = assessmentId
+        ? await updateNursingAssessment(encounter, payload)
+        : await createNursingAssessment(payload);
+
+      if (saved?.id) {
+        setAssessmentId(saved.id);
+      }
+
+      setAssessmentSaved(true);
+      setAssignmentSaved(false);
+      alert(
+        assessmentId
+          ? "Nursing assessment updated successfully."
+          : "Nursing assessment saved successfully."
+      );
+    } catch (error) {
+      console.error(error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to save nursing assessment."
+      );
+    } finally {
+      setSavingAssessment(false);
+    }
+  }
+
+  async function assignDoctor() {
+    if (!Number.isInteger(encounter) || encounter <= 0) {
+      alert("A valid encounter is required before assigning a doctor.");
+      return;
+    }
+
+    if (!vitalsSaved || !assessmentSaved) {
+      alert("Save the triage vitals and nursing assessment before assigning the doctor.");
+      return;
+    }
+
+    const doctorId = Number(selectedDoctor);
+    if (!Number.isInteger(doctorId) || doctorId <= 0) {
+      alert("Please select an active doctor.");
+      return;
+    }
+
+    try {
+      setAssigningDoctor(true);
+      await assignEncounterDoctor(encounter, doctorId);
+      setAssignmentSaved(true);
+      alert("Patient successfully assigned to the selected doctor.");
+    } catch (error) {
+      console.error(error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to assign the doctor."
+      );
+    } finally {
+      setAssigningDoctor(false);
     }
   }
 
@@ -295,6 +527,161 @@ export default function TriagePage() {
         >
           {saving ? "Saving..." : "Save Vitals"}
         </button>
+
+        <div className="mt-8 border-t pt-6 space-y-4">
+          <h2 className="text-xl font-semibold">
+            Nursing Assessment
+          </h2>
+
+          <textarea
+            className="w-full border rounded-lg p-3"
+            placeholder="General Appearance"
+            value={assessment.general_appearance}
+            onChange={(e) => updateAssessment("general_appearance", e.target.value)}
+          />
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <input
+              className="border rounded-lg p-3"
+              placeholder="Consciousness"
+              value={assessment.consciousness}
+              onChange={(e) => updateAssessment("consciousness", e.target.value)}
+            />
+            <input
+              className="border rounded-lg p-3"
+              placeholder="Mobility"
+              value={assessment.mobility}
+              onChange={(e) => updateAssessment("mobility", e.target.value)}
+            />
+            <input
+              className="border rounded-lg p-3"
+              placeholder="Hydration"
+              value={assessment.hydration}
+              onChange={(e) => updateAssessment("hydration", e.target.value)}
+            />
+            <input
+              className="border rounded-lg p-3"
+              placeholder="Nutrition Status"
+              value={assessment.nutrition_status}
+              onChange={(e) => updateAssessment("nutrition_status", e.target.value)}
+            />
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={assessment.fall_risk}
+                onChange={(e) => updateAssessment("fall_risk", e.target.checked)}
+              />
+              Fall risk
+            </label>
+
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={assessment.pressure_ulcer_risk}
+                onChange={(e) => updateAssessment("pressure_ulcer_risk", e.target.checked)}
+              />
+              Pressure ulcer risk
+            </label>
+
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={assessment.infection_risk}
+                onChange={(e) => updateAssessment("infection_risk", e.target.checked)}
+              />
+              Infection risk
+            </label>
+          </div>
+
+          <button
+            onClick={saveNursingAssessment}
+            disabled={savingAssessment || assessmentSaved}
+            className="rounded-lg bg-green-700 px-6 py-3 text-white hover:bg-green-800 disabled:bg-gray-400"
+          >
+            {assessmentSaved
+              ? "Assessment Saved"
+              : savingAssessment
+              ? "Saving Assessment..."
+              : "Save Nursing Assessment"}
+          </button>
+
+          <div className="mt-6 rounded-xl border border-blue-200 bg-blue-50 p-5 space-y-4">
+            <div>
+              <h2 className="text-xl font-semibold text-blue-950">
+                Assign Patient to Doctor
+              </h2>
+              <p className="text-sm text-blue-900">
+                Save the triage vitals and nursing assessment before assigning
+                this patient to a doctor.
+              </p>
+            </div>
+
+            {loadingDoctors && (
+              <p className="text-sm text-gray-600">Loading active doctors...</p>
+            )}
+
+            {doctorError && (
+              <p className="text-sm text-red-700">{doctorError}</p>
+            )}
+
+            <select
+              value={selectedDoctor}
+              onChange={(e) => {
+                setSelectedDoctor(e.target.value);
+                setAssignmentSaved(false);
+              }}
+              disabled={loadingDoctors || assigningDoctor}
+              className="w-full rounded-lg border bg-white p-3"
+            >
+              <option value="">Select an active doctor</option>
+              {doctors.map((doctor) => (
+                <option key={doctor.id} value={doctor.id}>
+                  {doctor.display_name || `${doctor.first_name} ${doctor.last_name}`.trim() || doctor.email}
+                </option>
+              ))}
+            </select>
+
+            {!loadingDoctors && !doctorError && doctors.length === 0 && (
+              <p className="text-sm text-amber-800">
+                No active doctors are available for your facility.
+              </p>
+            )}
+
+            <p className="text-sm text-gray-700">
+              Vitals: {vitalsSaved ? "Saved" : "Not yet saved"} ? Nursing
+              assessment: {assessmentSaved ? "Saved" : "Not yet saved"}
+            </p>
+
+            <button
+              type="button"
+              onClick={assignDoctor}
+              disabled={
+                assigningDoctor ||
+                !vitalsSaved ||
+                !assessmentSaved ||
+                !selectedDoctor ||
+                loadingDoctors ||
+                doctors.length === 0
+              }
+              className="rounded-lg bg-blue-700 px-6 py-3 text-white hover:bg-blue-800 disabled:bg-gray-400"
+            >
+              {assigningDoctor
+                ? "Assigning Doctor..."
+                : assignmentSaved
+                ? "Reassign to Selected Doctor"
+                : "Assign to Doctor"}
+            </button>
+
+            {assignmentSaved && (
+              <p className="text-sm font-medium text-green-800">
+                Doctor assignment saved.
+              </p>
+            )}
+          </div>
+        </div>
 
       </div>
 

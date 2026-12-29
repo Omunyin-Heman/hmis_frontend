@@ -15,11 +15,13 @@ import AppointmentPriorityBadge from "./AppointmentPriorityBadge";
 interface TodayScheduleProps {
   appointments: Appointment[];
   onSelectAppointment?: (id: number) => void;
+  onCheckIn?: (id: number) => void;
 }
 
 export default function TodaySchedule({
   appointments,
   onSelectAppointment,
+  onCheckIn,
 }: TodayScheduleProps) {
   return (
     <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -177,6 +179,10 @@ export default function TodaySchedule({
 
                 <button
                   type="button"
+                  onClick={() => {
+                    console.log("TODAY SCHEDULE CHECK-IN CLICKED", appointment.id);
+                    onCheckIn?.(appointment.id);
+                  }}
                   className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100"
                 >
                   Check In
@@ -195,3 +201,5 @@ export default function TodaySchedule({
     </div>
   );
 }
+
+

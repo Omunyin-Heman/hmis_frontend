@@ -9,6 +9,7 @@ import VitalsPanel from "../../components/VitalsPanel";
 import ClinicalNotesPanel from "../../components/ClinicalNotesPanel";
 import DiagnosisPanel from "../../components/DiagnosisPanel";
 import OrdersPanel from "../../components/OrdersPanel";
+import AdmissionWorkspace from "@/app/encounters/[id]/components/AdmissionWorkspace";
 
 import { fetchWithAuth } from "../../../lib/api";
 
@@ -176,103 +177,6 @@ export default function EncounterWorkspace() {
             setActionLoading(false);
         }
     }
-
-    /* ==========================================================
-       ADMIT PATIENT
-    ========================================================== */
-
-    async function admitPatient() {
-        if (!encounterId) {
-            setActionMessage("Encounter ID is missing.");
-            return;
-        }
-
-        /*
-         * The backend admission endpoint requires:
-         *
-         * POST /api/v1/clinical/admit/
-         *
-         * Body:
-         * {
-         *     "encounter": 4,
-         *     "bed": BED_ID
-         * }
-         *
-         * We cannot admit a patient without selecting a bed.
-         */
-
-        const bedId = window.prompt(
-            "Enter the Bed ID to admit this patient:"
-        );
-
-        if (!bedId) {
-            setActionMessage(
-                "Admission cancelled. A bed ID is required."
-            );
-            return;
-        }
-
-        const parsedBedId = Number(bedId);
-
-        if (!Number.isInteger(parsedBedId) || parsedBedId <= 0) {
-            setActionMessage(
-                "Invalid bed ID. Please enter a valid numeric Bed ID."
-            );
-            return;
-        }
-
-        try {
-            setActionLoading(true);
-            setActionMessage(null);
-
-            const response = await fetchWithAuth(
-                `/clinical/admit/`,
-                {
-                    method: "POST",
-                    body: JSON.stringify({
-                        encounter: Number(encounterId),
-                        bed: parsedBedId,
-                    }),
-                }
-            );
-
-            /*
-             * Backend returns:
-             *
-             * {
-             *     message,
-             *     admission_id,
-             *     assignment_id,
-             *     room,
-             *     bed
-             * }
-             */
-
-            setEncounter((prev: any) => ({
-                ...prev,
-                status: "ADMITTED",
-            }));
-
-            setActionMessage(
-                response?.message ||
-                    "Patient admitted successfully."
-            );
-        } catch (error) {
-            console.error(
-                "Failed to admit patient:",
-                error
-            );
-
-            setActionMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Failed to admit patient."
-            );
-        } finally {
-            setActionLoading(false);
-        }
-    }
-
     /* ==========================================================
        PRINT ENCOUNTER
     ========================================================== */
@@ -359,7 +263,6 @@ export default function EncounterWorkspace() {
                 encounter={encounter}
                 onSave={saveEncounter}
                 onComplete={completeEncounter}
-                onAdmit={admitPatient}
                 onPrint={printEncounter}
                 actionLoading={actionLoading}
             />
@@ -397,7 +300,7 @@ export default function EncounterWorkspace() {
             ================================================== */}
 
             <PatientSummaryCard
-                patient={encounter.patient}
+                patient={encounter.patient_details}
             />
 
             {/* ==================================================
@@ -420,8 +323,18 @@ export default function EncounterWorkspace() {
                 DIAGNOSIS
             ================================================== */}
 
-            <DiagnosisPanel
+            <DiagnosisPanel
+                encounterId={encounter.id}
+            />
+
+            {/* ==================================================
+                ADMISSION REQUEST AND INPATIENT WORKFLOW
+            ================================================== */}
+
+            <AdmissionWorkspace
                 encounterId={encounter.id}
+                encounterStatus={encounter.status}
+                encounterEndTime={encounter.end_time}
             />
 
             {/* ==================================================

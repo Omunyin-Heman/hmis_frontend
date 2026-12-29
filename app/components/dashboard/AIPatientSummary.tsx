@@ -1,29 +1,22 @@
+﻿"use client";
+
 export default function AIPatientSummary() {
-
   return (
-
     <div className="rounded-3xl border bg-white p-6 shadow-sm">
-
-      <h2 className="text-xl font-bold mb-5">
-
+      <h2 className="mb-5 text-xl font-bold">
         AI Patient Summary
-
       </h2>
 
-      <p className="leading-7 text-slate-600">
+      <div className="rounded-xl border border-dashed bg-slate-50 p-5 text-center">
+        <p className="font-medium text-slate-700">
+          No patient selected
+        </p>
 
-        67-year-old male with Diabetes Mellitus,
-        Hypertension and CKD Stage III.
-
-        Recent laboratory values suggest worsening
-        renal function.
-
-        Medication review recommended.
-
-      </p>
-
+        <p className="mt-2 text-sm text-slate-500">
+          Select an active patient encounter to generate an AI clinical
+          summary.
+        </p>
+      </div>
     </div>
-
   );
-
 }

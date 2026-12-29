@@ -9,7 +9,6 @@ import {
     Building2,
     Printer,
     Save,
-    Bed,
 } from "lucide-react";
 
 interface Props {
@@ -19,7 +18,6 @@ interface Props {
 
     onComplete?: () => void;
 
-    onAdmit?: () => void;
 
     onPrint?: () => void;
 
@@ -30,7 +28,6 @@ export default function EncounterHeader({
     encounter,
     onSave,
     onComplete,
-    onAdmit,
     onPrint,
     actionLoading = false,
 }: Props) {
@@ -128,8 +125,15 @@ export default function EncounterHeader({
                     icon={<User size={18} />}
                     title="Patient"
                     value={
-                        encounter.patient_name ||
-                        encounter.patient?.name
+                        encounter.patient_details
+                            ? [
+                                encounter.patient_details.first_name,
+                                encounter.patient_details.middle_name,
+                                encounter.patient_details.last_name,
+                            ]
+                                .filter(Boolean)
+                                .join(" ")
+                            : "-"
                     }
                 />
 
@@ -137,8 +141,18 @@ export default function EncounterHeader({
                     icon={<Stethoscope size={18} />}
                     title="Doctor"
                     value={
-                        encounter.doctor_name ||
-                        encounter.doctor?.name
+                        encounter.doctor_details
+                            ? (
+                                [
+                                    encounter.doctor_details.first_name,
+                                    encounter.doctor_details.last_name,
+                                ]
+                                    .filter(Boolean)
+                                    .join(" ") ||
+                                encounter.doctor_details.email ||
+                                "-"
+                            )
+                            : "-"
                     }
                 />
 
@@ -165,25 +179,7 @@ export default function EncounterHeader({
                         encounter.status
                     }
                 />
-
-                {/* ==================================================
-                    ADMIT
-                ================================================== */}
-
-                <button
-                    type="button"
-                    onClick={onAdmit}
-                    disabled={actionLoading}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white p-3 font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-
-                    <Bed size={18} />
-
-                    Admit
-
-                </button>
-
-                {/* ==================================================
+{/* ==================================================
                     PRINT
                 ================================================== */}
 

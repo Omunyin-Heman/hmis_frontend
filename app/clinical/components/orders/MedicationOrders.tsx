@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { CurrentMedication } from "../../types/medication";
 import MedicationHistoryCard from "../MedicationHistoryCard";
@@ -20,9 +20,23 @@ import {
 
 interface Props {
     encounterId: number;
+    previewMode?: boolean;
+}
+
+interface CatalogueDrug {
+    drug_id: number;
+    name: string;
+    generic_name: string;
+    strength: string;
+    form: string;
+    manufacturer?: string;
+    atc_code?: string;
+    is_formulary?: boolean;
+    requires_approval?: boolean;
 }
 
 interface MedicationDraft {
+    drug_id: number;
     drug: string;
     strength: string;
     dose: string;
@@ -37,17 +51,18 @@ interface MedicationDraft {
 
 interface AlternativeDrug {
     id: number;
+    drug_id: number;
     name: string;
     generic_name: string;
     strength: string;
     form: string;
     stock: number;
-    price: number;
+    estimated_cost: number | null;
 }
 
 interface MedicationIntelligence {
     stock: number;
-    estimatedCost: number;
+    estimatedCost: number | null;
     interactionRisk: string;
     allergyRisk: string;
     pregnancy: string;
@@ -58,29 +73,12 @@ interface MedicationIntelligence {
 }
 
 /* ==========================================================
-   BASIC DRUG SEARCH LIST
-========================================================== */
-
-const DRUGS = [
-    "Paracetamol 500mg Tablet",
-    "Paracetamol Suspension",
-    "Amoxicillin 500mg Capsule",
-    "Co-Amoxiclav 625mg",
-    "Azithromycin 500mg",
-    "Metformin 500mg",
-    "Losartan 50mg",
-    "Insulin Regular",
-    "Ceftriaxone 1g Injection",
-    "Diclofenac Injection",
-    "Pantoprazole 40mg",
-];
-
-/* ==========================================================
    MAIN COMPONENT
 ========================================================== */
 
 export default function MedicationOrders({
     encounterId,
+    previewMode = false,
 }: Props) {
     const [search, setSearch] = useState("");
 
@@ -95,6 +93,48 @@ export default function MedicationOrders({
     const [loadingMedications, setLoadingMedications] =
         useState(false);
 
+    const [catalogueDrugs, setCatalogueDrugs] =
+        useState<CatalogueDrug[]>([]);
+
+    useEffect(() => {
+        let active = true;
+
+        async function loadDrugCatalogue() {
+            try {
+                const data = await fetchWithAuth(
+                    "/pharmacy/drugs/",
+                    { method: "GET" }
+                );
+
+                const records = Array.isArray(data)
+                    ? data
+                    : Array.isArray(data?.results)
+                        ? data.results
+                        : [];
+
+                if (active) {
+                    setCatalogueDrugs(records);
+                }
+            } catch (error) {
+                if (active) {
+                    console.error(
+                        "Unable to load pharmacy drug catalogue:",
+                        error
+                    );
+                    toast.error(
+                        "Unable to load the medication catalogue."
+                    );
+                }
+            }
+        }
+
+        loadDrugCatalogue();
+
+        return () => {
+            active = false;
+        };
+    }, []);
+
     /* ======================================================
        FILTER DRUGS
     ====================================================== */
@@ -106,19 +146,26 @@ export default function MedicationOrders({
             return [];
         }
 
-        return DRUGS.filter((drug) =>
-            drug.toLowerCase().includes(value)
+        return catalogueDrugs.filter((drug) =>
+            [
+                drug.name,
+                drug.generic_name,
+                drug.strength,
+                drug.form,
+            ].some((field) =>
+                (field || "").toLowerCase().includes(value)
+            )
         );
-    }, [search]);
+    }, [catalogueDrugs, search]);
 
     /* ======================================================
        ADD DRUG
     ====================================================== */
 
-    function addDrug(drug: string) {
+    function addDrug(drug: CatalogueDrug) {
         if (
             selectedDrug.some(
-                (item) => item.drug === drug
+                (item) => item.drug_id === drug.drug_id
             )
         ) {
             toast.info("Medication already selected.");
@@ -128,10 +175,11 @@ export default function MedicationOrders({
         setSelectedDrug((prev) => [
             ...prev,
             {
-                drug,
-                strength: "",
+                drug_id: drug.drug_id,
+                drug: drug.name,
+                strength: drug.strength || "",
                 dose: "",
-                unit: "Tablet",
+                unit: drug.form || "Tablet",
                 route: "PO",
                 frequency: "BD",
                 duration: "",
@@ -158,6 +206,12 @@ export default function MedicationOrders({
     ====================================================== */
 
     async function loadEncounterMedications() {
+        if (previewMode) {
+            setMedications([]);
+            setLoadingMedications(false);
+            return;
+        }
+
         if (!encounterId) {
             return;
         }
@@ -287,7 +341,7 @@ export default function MedicationOrders({
                         ) : (
                             filtered.map((drug) => (
                                 <button
-                                    key={drug}
+                                    key={drug.drug_id}
                                     type="button"
                                     onClick={() =>
                                         addDrug(drug)
@@ -301,7 +355,14 @@ export default function MedicationOrders({
                                         />
 
                                         <span>
-                                            {drug}
+                                            <span className="block">
+                                                {drug.name}
+                                            </span>
+                                            <span className="block text-xs text-slate-500">
+                                                {[drug.generic_name, drug.strength, drug.form]
+                                                    .filter(Boolean)
+                                                    .join(" · ")}
+                                            </span>
                                         </span>
                                     </div>
 
@@ -329,6 +390,7 @@ export default function MedicationOrders({
                     <MedicationCard
                         key={`${drug.drug}-${index}`}
                         encounterId={encounterId}
+                        previewMode={previewMode}
                         draft={drug}
                         index={index}
                         onSaved={handlePrescriptionSaved}
@@ -417,11 +479,13 @@ export default function MedicationOrders({
 function MedicationCard({
     draft,
     index,
+    previewMode,
     encounterId,
     onSaved,
     onRemove,
 }: {
     draft: MedicationDraft;
+    previewMode: boolean;
     index: number;
     encounterId: number;
     onSaved: () => Promise<void>;
@@ -433,11 +497,16 @@ function MedicationCard({
     const [saving, setSaving] =
         useState(false);
 
+    const [safetyAcknowledged, setSafetyAcknowledged] =
+        useState(false);
+
+    const intelligenceRequestId = useRef(0);
+
     const [intelligence, setIntelligence] =
         useState<MedicationIntelligence>({
             generic: "",
             stock: 0,
-            estimatedCost: 0,
+            estimatedCost: null,
             interactionRisk: "Unknown",
             allergyRisk: "Unknown",
             pregnancy: "Unknown",
@@ -447,7 +516,7 @@ function MedicationCard({
         });
 
     const [estimatedCost, setEstimatedCost] =
-        useState(0);
+        useState<number | null>(null);
 
     const [recommendedDose, setRecommendedDose] =
         useState("");
@@ -538,7 +607,7 @@ function MedicationCard({
                 intelligence.estimatedCost
             );
         } else {
-            setEstimatedCost(0);
+            setEstimatedCost(null);
         }
     }
 
@@ -547,49 +616,10 @@ function MedicationCard({
     ====================================================== */
 
     function calculateRecommendedDose() {
-        if (!patientWeight) {
-            return;
-        }
-
-        const drug =
-            form.drug.toLowerCase();
-
-        if (drug.includes("paracetamol")) {
-            setRecommendedDose(
-                `${Math.round(
-                    patientWeight * 15
-                )} mg (15 mg/kg per dose)`
-            );
-            return;
-        }
-
-        if (drug.includes("ibuprofen")) {
-            setRecommendedDose(
-                `${Math.round(
-                    patientWeight * 10
-                )} mg (10 mg/kg per dose)`
-            );
-            return;
-        }
-
-        if (drug.includes("amoxicillin")) {
-            setRecommendedDose(
-                `${Math.round(
-                    patientWeight * 25
-                )} mg (25 mg/kg per dose)`
-            );
-            return;
-        }
-
-        if (
-            intelligence.recommendedDose
-        ) {
-            setRecommendedDose(
-                intelligence.recommendedDose
-            );
-        }
+        setRecommendedDose(
+            intelligence.recommendedDose || ""
+        );
     }
-
     /* ======================================================
        DOSE VALIDATION
     ====================================================== */
@@ -681,133 +711,104 @@ function MedicationCard({
     ====================================================== */
 
     async function loadMedicationIntelligence() {
-        if (!form.drug) {
+        const requestId = ++intelligenceRequestId.current;
+        const requestedDrug = form.drug_id;
+
+        // Clear all medication-specific information before loading.
+        setSafetyAcknowledged(false);
+        setIntelligence({
+            generic: "",
+            stock: 0,
+            estimatedCost: null,
+            interactionRisk: "Unknown",
+            allergyRisk: "Unknown",
+            pregnancy: "Unknown",
+            renal: "Unknown",
+            recommendedDose: "",
+            alternatives: [],
+        });
+        setEstimatedCost(null);
+        setRecommendedDose("");
+        setPatientWeight(null);
+        setDoseWarning("");
+        setDoseSeverity(null);
+        setRenalWarning("");
+        setPregnancyWarning("");
+        setPregnancyAlternative("");
+        setLactationWarning("");
+        setLactationAlternative("");
+        setRequiresApproval(false);
+        setApprovalCode("");
+        setFormularyMessage("");
+
+        if (!requestedDrug) {
+            return;
+        }
+
+        if (previewMode) {
             return;
         }
 
         try {
-            const data =
-                await fetchWithAuth(
-                    "/pharmacy/generic-substitution/",
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type":
-                                "application/json",
-                        },
-                        body: JSON.stringify({
-                            drug: form.drug,
-                            encounter:
-                                encounterId,
-                        }),
-                    }
-                );
+            const data = await fetchWithAuth(
+                "/pharmacy/generic-substitution/",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        drug_id: requestedDrug,
+                    }),
+                }
+            );
 
-            const result =
-                data || {};
+            // Ignore responses belonging to an older request.
+            if (requestId !== intelligenceRequestId.current) {
+                return;
+            }
+
+            const result = data || {};
 
             setIntelligence({
-                generic:
-                    result.generic_name ??
-                    "",
-                stock:
-                    Number(
-                        result.stock ?? 0
-                    ),
-                estimatedCost:
-                    Number(
-                        result.estimated_cost ??
-                            0
-                    ),
-                interactionRisk:
-                    result.interaction_risk ??
-                    "None",
-                allergyRisk:
-                    result.allergy_risk ??
-                    "None",
-                pregnancy:
-                    result.pregnancy ??
-                    "Unknown",
-                renal:
-                    result.renal ??
-                    "Normal",
-                recommendedDose:
-                    result.recommended_dose ??
-                    "",
-                alternatives:
-                    Array.isArray(
-                        result.alternatives
-                    )
-                        ? result.alternatives
-                        : [],
+                generic: result.generic_name ?? "",
+                stock: Number(result.stock ?? 0),
+                estimatedCost: result.estimated_cost == null
+                    ? null
+                    : Number(result.estimated_cost),
+                interactionRisk: result.interaction_risk ?? "Unknown",
+                allergyRisk: result.allergy_risk ?? "Unknown",
+                pregnancy: result.pregnancy ?? "Unknown",
+                renal: result.renal ?? "Unknown",
+                recommendedDose: result.recommended_dose ?? "",
+                alternatives: Array.isArray(result.alternatives)
+                    ? result.alternatives
+                    : [],
             });
 
             setEstimatedCost(
-                Number(
-                    result.estimated_cost ??
-                        0
-                )
+                result.estimated_cost == null
+                    ? null
+                    : Number(result.estimated_cost)
             );
-
-            setRecommendedDose(
-                result.recommended_dose ??
-                    ""
-            );
-
-            setPatientWeight(
-                result.patient_weight ??
-                    null
-            );
-
-            setRenalWarning(
-                result.renal_recommendation ??
-                    ""
-            );
-
-            setPregnancyWarning(
-                result.pregnancy_warning ??
-                    ""
-            );
-
-            setPregnancyAlternative(
-                result.pregnancy_alternative ??
-                    ""
-            );
-
-            setLactationWarning(
-                result.lactation_warning ??
-                    ""
-            );
-
-            setLactationAlternative(
-                result.lactation_alternative ??
-                    ""
-            );
-
-            setRequiresApproval(
-                Boolean(
-                    result.requires_approval
-                )
-            );
-
-            setFormularyMessage(
-                result.formulary_message ??
-                    ""
-            );
+            setRecommendedDose(result.recommended_dose ?? "");
+            setPatientWeight(result.patient_weight ?? null);
+            setRenalWarning(result.renal_recommendation ?? "");
+            setPregnancyWarning(result.pregnancy_warning ?? "");
+            setPregnancyAlternative(result.pregnancy_alternative ?? "");
+            setLactationWarning(result.lactation_warning ?? "");
+            setLactationAlternative(result.lactation_alternative ?? "");
+            setRequiresApproval(Boolean(result.requires_approval));
+            setFormularyMessage(result.formulary_message ?? "");
         } catch (error) {
-            console.error(
-                "Medication intelligence error:",
-                error
-            );
+            if (requestId !== intelligenceRequestId.current) {
+                return;
+            }
 
-            /*
-             * Do not prevent prescription simply
-             * because the intelligence endpoint is
-             * unavailable.
-             */
+            console.error("Medication intelligence error:", error);
+            // Assessments remain Unknown; previous medication data is never reused.
         }
     }
-
     /* ======================================================
        SAFETY WARNINGS
     ====================================================== */
@@ -881,11 +882,45 @@ function MedicationCard({
         return result;
     }
 
+    function getIncompleteSafetyAssessments(): string[] {
+        const assessments = [
+            {
+                label: "Drug interactions",
+                value: intelligence.interactionRisk,
+            },
+            {
+                label: "Allergy risk",
+                value: intelligence.allergyRisk,
+            },
+            {
+                label: "Pregnancy safety",
+                value: intelligence.pregnancy,
+            },
+            {
+                label: "Renal safety",
+                value: intelligence.renal,
+            },
+        ];
+
+        return assessments
+            .filter(({ value }) =>
+                !value?.trim() ||
+                value.trim().toLowerCase() === "unknown"
+            )
+            .map(({ label }) => label);
+    }
     /* ======================================================
        SAVE PRESCRIPTION
     ====================================================== */
 
     async function savePrescription() {
+        if (previewMode) {
+            toast.info(
+                "Preview only: prescription saving is disabled."
+            );
+            return;
+        }
+
         if (saving) {
             return;
         }
@@ -897,6 +932,13 @@ function MedicationCard({
         if (!form.drug) {
             toast.error(
                 "Please select a medication."
+            );
+            return;
+        }
+
+        if (!form.unit || !form.unit.trim()) {
+            toast.error(
+                "Please select the medication unit."
             );
             return;
         }
@@ -929,16 +971,22 @@ function MedicationCard({
             return;
         }
 
+        const durationDays = Number(form.duration);
+
         if (
-            Number(form.duration) <= 0
+            !Number.isInteger(durationDays) ||
+            durationDays <= 0
         ) {
             toast.error(
-                "Treatment duration must be greater than zero."
+                "Treatment duration must be a positive whole number of days."
             );
             return;
         }
 
-        if (form.quantity <= 0) {
+        if (
+            !Number.isInteger(form.quantity) ||
+            form.quantity <= 0
+        ) {
             toast.error(
                 "Medication quantity must be greater than zero."
             );
@@ -968,31 +1016,46 @@ function MedicationCard({
            SAFETY CHECKS
         -------------------------------------------------- */
 
-        const warnings =
-            getSafetyWarnings();
+        const warnings = getSafetyWarnings();
 
-        const criticalWarning =
-            warnings.find(
-                (warning) =>
-                    warning
-                        .toLowerCase()
-                        .includes(
-                            "critical"
-                        )
-            );
+        const criticalWarning = warnings.find(
+            (warning) =>
+                warning.toLowerCase().includes("critical")
+        );
 
-        if (criticalWarning) {
+        if (criticalWarning || doseSeverity === "critical") {
             toast.error(
                 "Critical medication safety issue detected.",
                 {
                     description:
-                        criticalWarning,
+                        criticalWarning || doseWarning,
                 }
             );
-
             return;
         }
 
+        const incompleteAssessments =
+            getIncompleteSafetyAssessments();
+
+        const requiresSafetyAcknowledgement =
+            warnings.length > 0 ||
+            incompleteAssessments.length > 0;
+
+        if (
+            requiresSafetyAcknowledgement &&
+            !safetyAcknowledged
+        ) {
+            toast.error(
+                "Prescriber safety review required.",
+                {
+                    description:
+                        incompleteAssessments.length > 0
+                            ? `Assessments unavailable or incomplete: ${incompleteAssessments.join(", ")}. Review the available information and acknowledge before proceeding.`
+                            : "Review the medication safety warnings and acknowledge before proceeding.",
+                }
+            );
+            return;
+        }
         setSaving(true);
 
         try {
@@ -1011,10 +1074,7 @@ function MedicationCard({
 
                 frequency: form.frequency,
 
-                duration:
-                    Number(
-                        form.duration
-                    ),
+                duration_days: Number(form.duration),
 
                 quantity:
                     Number(
@@ -1026,9 +1086,6 @@ function MedicationCard({
 
                 instructions:
                     form.instructions,
-
-                approval_code:
-                    approvalCode,
 
                 generic_substitution:
                     selectedAlternative !==
@@ -1082,6 +1139,7 @@ function MedicationCard({
             ------------------------------------------------ */
 
             setForm({
+                drug_id: 0,
                 drug: "",
                 strength: "",
                 dose: "",
@@ -1102,7 +1160,7 @@ function MedicationCard({
 
             setRecommendedDose("");
 
-            setEstimatedCost(0);
+            setEstimatedCost(null);
 
             /*
              * Refresh the Current Medications section.
@@ -1141,12 +1199,8 @@ function MedicationCard({
     ====================================================== */
 
     useEffect(() => {
-        if (!form.drug) {
-            return;
-        }
-
         loadMedicationIntelligence();
-    }, [form.drug, encounterId]);
+    }, [form.drug_id, encounterId]);
 
     /* ======================================================
        CALCULATE DOSE
@@ -1681,16 +1735,18 @@ function MedicationCard({
                 <button
                     type="button"
                     onClick={savePrescription}
-                    disabled={saving}
+                    disabled={saving || previewMode}
                     className={`rounded-xl px-6 py-3 font-medium text-white transition ${
                         saving
                             ? "cursor-not-allowed bg-slate-400"
                             : "bg-blue-600 hover:bg-blue-700"
                     }`}
                 >
-                    {saving
-                        ? "Saving..."
-                        : "Save Prescription"}
+                    {previewMode
+                        ? "Preview Only — Saving Disabled"
+                        : saving
+                            ? "Saving..."
+                            : "Save Prescription"}
                 </button>
 
             </div>
@@ -1736,8 +1792,8 @@ function MedicationCard({
                     <InfoRow
                         label="Estimated Cost"
                         value={
-                            estimatedCost >
-                            0
+                            estimatedCost != null &&
+                            estimatedCost > 0
                                 ? `KES ${estimatedCost.toLocaleString()}`
                                 : "—"
                         }
@@ -1815,7 +1871,7 @@ function MedicationCard({
                         label="Recommended Dose"
                         value={
                             recommendedDose ||
-                            "—"
+                            "Not assessed"
                         }
                     />
 
@@ -1831,6 +1887,49 @@ function MedicationCard({
 
                 </div>
 
+                {form.drug &&
+                    (
+                        getSafetyWarnings().length > 0 ||
+                        getIncompleteSafetyAssessments().length > 0
+                    ) && (
+                    <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                        <h4 className="font-semibold text-amber-900">
+                            Prescriber Safety Review Required
+                        </h4>
+
+                        {getIncompleteSafetyAssessments().length > 0 && (
+                            <p className="mt-2 text-sm text-amber-900">
+                                Assessments unavailable or incomplete:{" "}
+                                {getIncompleteSafetyAssessments().join(", ")}.
+                            </p>
+                        )}
+
+                        {getSafetyWarnings().length > 0 && (
+                            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">
+                                {getSafetyWarnings().map((warning, index) => (
+                                    <li key={index}>{warning}</li>
+                                ))}
+                            </ul>
+                        )}
+
+                        <label className="mt-4 flex items-start gap-3 text-sm text-amber-950">
+                            <input
+                                type="checkbox"
+                                checked={safetyAcknowledged}
+                                onChange={(event) =>
+                                    setSafetyAcknowledged(event.target.checked)
+                                }
+                                className="mt-1 h-4 w-4"
+                            />
+                            <span>
+                                I have reviewed the available medication safety
+                                information, understand the listed warnings or
+                                missing assessments, and accept responsibility
+                                for proceeding with this prescription.
+                            </span>
+                        </label>
+                    </div>
+                )}
                 {/* ==================================================
                     ALTERNATIVES
                 ================================================== */}
@@ -1861,6 +1960,7 @@ function MedicationCard({
                                                     prev
                                                 ) => ({
                                                     ...prev,
+                                                    drug_id: alternative.drug_id,
                                                     drug: alternative.name,
                                                     strength:
                                                         alternative.strength,
@@ -1911,11 +2011,9 @@ function MedicationCard({
                                             <div className="text-right">
 
                                                 <div className="font-semibold">
-                                                    KES{" "}
-                                                    {Number(
-                                                        alternative.price ??
-                                                            0
-                                                    ).toLocaleString()}
+                                                    {alternative.estimated_cost == null
+                                                        ? "Price unavailable"
+                                                        : `KES ${Number(alternative.estimated_cost).toLocaleString()}`}
                                                 </div>
 
                                                 <div className="text-sm text-slate-500">

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   BrainCircuit,
   Briefcase,
+  BedDouble,
   ChevronRight,
 } from "lucide-react";
 
@@ -47,10 +48,18 @@ const menu = [
     ],
   },
   {
+    title: "Inpatient Management",
+    icon: BedDouble,
+    items: [
+      ["Ward & Bed Management", "/inpatient"],
+    ],
+  },
+  {
     title: "Diagnostics",
     icon: FlaskConical,
     items: [
       ["Laboratory", "/laboratory"],
+      ["Laboratory Configuration", "/laboratory/configuration"],
       ["Radiology", "/radiology"],
     ],
   },
@@ -59,6 +68,8 @@ const menu = [
     icon: Pill,
     items: [
       ["Dispensing", "/pharmacy"],
+      ["Drug Catalogue", "/pharmacy/catalogue"],
+      ["Drug Mappings", "/pharmacy/mappings"],
       ["Inventory", "/pharmacy/inventory"],
     ],
   },
@@ -96,6 +107,7 @@ const menu = [
     icon: Briefcase,
     items: [
       ["Human Resource", "/hr"],
+      ["Healthcare Services", "/clinical/service-configuration"],
       ["Supply Chain", "/supply_chain"],
       ["Reports", "/reporting"],
       ["Settings", "/settings"],

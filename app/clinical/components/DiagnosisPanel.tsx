@@ -17,7 +17,10 @@ interface Props {
 
 interface ICDResult {
     code: string;
-    name: string;
+    title: string;
+    uri: string;
+    is_leaf: boolean;
+    release: string;
 }
 
 interface Diagnosis {
@@ -25,6 +28,9 @@ interface Diagnosis {
     encounter?: number;
     code: string;
     name: string;
+    coding_system?: string;
+    coding_uri?: string;
+    coding_release?: string;
     is_primary?: boolean;
     created_at?: string;
 }
@@ -39,6 +45,7 @@ export default function DiagnosisPanel({
     const [diagnoses, setDiagnoses] = useState<Diagnosis[]>([]);
 
     const [loadingSearch, setLoadingSearch] = useState(false);
+    const [searchError, setSearchError] = useState<string | null>(null);
 
     const [loadingDiagnoses, setLoadingDiagnoses] =
         useState(false);
@@ -116,12 +123,15 @@ export default function DiagnosisPanel({
     }, [encounterId]);
 
     /* ==========================================================
-       ICD-10 SEARCH
+       WHO ICD-11 MMS SEARCH
     ========================================================== */
 
     useEffect(() => {
-        if (query.trim().length < 2) {
+        setSearchError(null);
+
+        if (query.trim().length < 1) {
             setResults([]);
+            setLoadingSearch(false);
             return;
         }
 
@@ -132,7 +142,7 @@ export default function DiagnosisPanel({
                 setLoadingSearch(true);
 
                 const data = await fetchWithAuth(
-                    `/clinical/icd10/search/?q=${encodeURIComponent(
+                    `/clinical/icd11/?q=${encodeURIComponent(
                         query.trim()
                     )}`
                 );
@@ -141,47 +151,39 @@ export default function DiagnosisPanel({
                     return;
                 }
 
-                /*
-                 * Support both:
-                 *
-                 * [
-                 *   { code, name }
-                 * ]
-                 *
-                 * and:
-                 *
-                 * {
-                 *   results: [...]
-                 * }
-                 */
-
-                if (Array.isArray(data)) {
-                    setResults(data);
-                } else if (
-                    data &&
-                    Array.isArray(data.results)
-                ) {
-                    setResults(data.results);
-                } else {
-                    setResults([]);
+                if (!data || !Array.isArray(data.results)) {
+                    throw new Error("Unexpected ICD-11 search response.");
                 }
+
+                setResults(
+                    data.results.map((item: any) => ({
+                        code: item.code,
+                        title: item.title,
+                        uri: item.uri,
+                        is_leaf: item.is_leaf,
+                        release: data.release,
+                    }))
+                );
             } catch (err) {
                 if (cancelled) {
                     return;
                 }
 
                 console.error(
-                    "Failed to search ICD-10:",
+                    "Failed to search ICD-11:",
                     err
                 );
 
                 setResults([]);
+                setSearchError(
+                    "ICD-11 search is temporarily unavailable. Please try again."
+                );
             } finally {
                 if (!cancelled) {
                     setLoadingSearch(false);
                 }
             }
-        }, 300);
+        }, 120);
 
         return () => {
             cancelled = true;
@@ -198,13 +200,21 @@ export default function DiagnosisPanel({
             return;
         }
 
+        if (!icd.is_leaf) {
+            setError(
+                "Select a specific ICD-11 MMS diagnosis, not a category."
+            );
+            return;
+        }
+
         /*
          * Prevent duplicate diagnosis in the current encounter.
          */
 
         const alreadyExists = diagnoses.some(
             (diagnosis) =>
-                diagnosis.code === icd.code
+                diagnosis.code === icd.code &&
+                diagnosis.coding_system === "ICD11_MMS"
         );
 
         if (alreadyExists) {
@@ -212,7 +222,7 @@ export default function DiagnosisPanel({
             setResults([]);
 
             setError(
-                `${icd.code} - ${icd.name} has already been added.`
+                `${icd.code} - ${icd.title} has already been added.`
             );
 
             return;
@@ -221,6 +231,7 @@ export default function DiagnosisPanel({
         try {
             setAddingDiagnosis(true);
             setError(null);
+
 
             const diagnosis = await fetchWithAuth(
                 `/clinical/diagnosis/`,
@@ -235,7 +246,10 @@ export default function DiagnosisPanel({
                     body: JSON.stringify({
                         encounter: encounterId,
                         code: icd.code,
-                        name: icd.name,
+                        name: icd.title,
+                        coding_system: "ICD11_MMS",
+                        coding_uri: icd.uri,
+                        coding_release: icd.release,
 
                         /*
                          * First diagnosis becomes primary.
@@ -426,7 +440,7 @@ export default function DiagnosisPanel({
                         </h2>
 
                         <p className="mt-1 text-sm text-slate-500">
-                            ICD-10 Diagnosis Entry
+                            ICD-11 MMS Diagnosis Entry
                         </p>
                     </div>
 
@@ -491,7 +505,7 @@ export default function DiagnosisPanel({
                 <div>
 
                     <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        Search ICD-10 Diagnosis
+                        Search ICD-11 MMS Diagnosis
                     </label>
 
                     <div className="relative">
@@ -509,7 +523,7 @@ export default function DiagnosisPanel({
                                     e.target.value
                                 )
                             }
-                            placeholder="Search diagnosis by name or ICD-10 code..."
+                            placeholder="Search diagnosis by name or ICD-11 code..."
                             className="w-full rounded-xl border border-slate-300 py-3 pl-10 pr-12 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                         />
 
@@ -546,7 +560,8 @@ export default function DiagnosisPanel({
                                             type="button"
                                             disabled={
                                                 addingDiagnosis ||
-                                                alreadyAdded
+                                                alreadyAdded ||
+                                                !item.is_leaf
                                             }
                                             onClick={() =>
                                                 addDiagnosis(
@@ -554,7 +569,7 @@ export default function DiagnosisPanel({
                                                 )
                                             }
                                             className={`flex w-full items-center justify-between border-b border-slate-100 px-4 py-4 text-left last:border-b-0 ${
-                                                alreadyAdded
+                                                alreadyAdded || !item.is_leaf
                                                     ? "cursor-not-allowed bg-slate-50 opacity-60"
                                                     : "hover:bg-blue-50"
                                             }`}
@@ -563,11 +578,11 @@ export default function DiagnosisPanel({
                                             <div className="min-w-0">
 
                                                 <div className="font-semibold text-slate-900">
-                                                    {item.name}
+                                                    {item.title}
                                                 </div>
 
                                                 <div className="mt-1 text-xs font-medium text-slate-500">
-                                                    ICD-10:{" "}
+                                                    ICD-11:{" "}
                                                     {item.code}
                                                 </div>
 
@@ -606,12 +621,13 @@ export default function DiagnosisPanel({
                         NO SEARCH RESULTS
                     ================================================== */}
 
-                    {query.trim().length >= 2 &&
+                    {query.trim().length >= 1 &&
                         !loadingSearch &&
                         results.length === 0 && (
                             <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-500">
-                                No ICD-10 diagnosis found for "
-                                {query}".
+                                {searchError
+                                    ? searchError
+                                    : `No ICD-11 diagnosis found for "${query}".`}
                             </div>
                         )}
 
@@ -684,7 +700,7 @@ export default function DiagnosisPanel({
                                 </p>
 
                                 <p className="mt-1 text-sm text-slate-500">
-                                    Search for an ICD-10 diagnosis above to add it to this encounter.
+                                    Search the WHO ICD-11 MMS classification above to add a diagnosis to this encounter.
                                 </p>
 
                             </div>
@@ -738,7 +754,7 @@ export default function DiagnosisPanel({
                                                     </div>
 
                                                     <div className="mt-1 text-sm text-slate-500">
-                                                        ICD-10:{" "}
+                                                        {diagnosis.coding_system === "ICD11_MMS" ? "ICD-11: " : "ICD-10: "}
                                                         <span className="font-medium text-slate-700">
                                                             {
                                                                 diagnosis.code

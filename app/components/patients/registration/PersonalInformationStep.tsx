@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 interface Props {
   form: any;
@@ -104,11 +104,11 @@ export default function PersonalInformationStep({
 
         <div>
           <label className="mb-2 block font-medium">
-            National ID
+            National ID *
           </label>
 
           <input
-            className="w-full rounded-xl border border-slate-300 p-3"
+            required aria-required="true" className="w-full rounded-xl border border-slate-300 p-3"
             value={form.national_id}
             onChange={(e) =>
               updateField("national_id", e.target.value)

@@ -16,6 +16,7 @@ import AppointmentAnalytics from "./components/AppointmentAnalytics";
 import ConsultationActions from "./components/ConsultationActions";
 
 import { useAppointments } from "@/app/lib/hooks/useAppointments";
+import { getCurrentUser } from "@/app/lib/api";
 
 import {
   Appointment,
@@ -456,13 +457,34 @@ export default function AppointmentsPage() {
     id: number
   ) => {
     try {
-      const response =
-        await startConsultation(id);
+      const response = await startConsultation(id);
 
       if (response?.encounter_id) {
-        router.push(
-          `/clinical/encounter/${response.encounter_id}`
+        let role = "";
+
+        try {
+          const currentUser = await getCurrentUser();
+          role = currentUser?.role ?? currentUser?.user?.role ?? "";
+        } catch (userError) {
+          console.error("Unable to determine user role:", userError);
+        }
+
+        const appointment = appointments.find(
+          (item) => item.id === id
         );
+
+        if (
+          appointment &&
+          (role === "nurse" || role === "admin")
+        ) {
+          router.push(
+            `/patients/${appointment.patient}/triage?encounter=${response.encounter_id}`
+          );
+        } else {
+          router.push(
+            `/clinical/encounter/${response.encounter_id}`
+          );
+        }
 
         return;
       }
@@ -557,6 +579,9 @@ export default function AppointmentsPage() {
       <TodaySchedule
         appointments={
           todaysAppointments
+        }
+        onCheckIn={
+          handleCheckIn
         }
       />
 

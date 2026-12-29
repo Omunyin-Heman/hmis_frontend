@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 
@@ -58,11 +58,22 @@ export default function RegistrationWizard() {
     // Insurance
     insurance_type: "",
     insurance_number: "",
+    insurance_provider: "",
+    insurance_scheme: "",
+    employer: "",
+    employer_number: "",
+    policy_expiry: "",
+    insurance_notes: "",
 
     // Medical
     blood_group: "",
     allergies: "",
     chronic_conditions: "",
+    rhesus_factor: "",
+    current_medications: "",
+    family_history: "",
+    surgical_history: "",
+    clinical_notes: "",
     disability: "",
     alerts: "",
   });
@@ -87,10 +98,20 @@ export default function RegistrationWizard() {
   }
 
   async function submitPatient() {
+    if (!form.national_id.trim()) {
+      setCurrentStep(0);
+      alert("National ID is required. Please enter it in Personal Information.");
+      return;
+    }
+
     try {
       setSaving(true);
 
-      await createPatient(form);
+      await createPatient({
+        ...form,
+        phone: form.phone_number,
+        gender: ({ Male: "M", Female: "F", Other: "O" } as Record<string, string>)[form.gender] ?? form.gender,
+      });
 
       alert("Patient registered successfully.");
 
@@ -123,10 +144,21 @@ export default function RegistrationWizard() {
 
         insurance_type: "",
         insurance_number: "",
+        insurance_provider: "",
+        insurance_scheme: "",
+        employer: "",
+        employer_number: "",
+        policy_expiry: "",
+        insurance_notes: "",
 
         blood_group: "",
         allergies: "",
         chronic_conditions: "",
+        rhesus_factor: "",
+        current_medications: "",
+        family_history: "",
+        surgical_history: "",
+        clinical_notes: "",
         disability: "",
         alerts: "",
       });

@@ -360,6 +360,7 @@ export async function login(
   const result =
     await response.json();
 
+
   /*
    * Keep token naming consistent.
    */
@@ -446,41 +447,217 @@ export const closeEncounter = (id: number) =>
    INPATIENT / ADMISSIONS
 ===================================== */
 
+export interface AdmissionRequestData {
+  encounter: number;
+  admission_type: "EMERGENCY" | "ELECTIVE" | "TRANSFER" | "OBSERVATION";
+  clinical_indication: string;
+  admission_diagnosis: number;
+  nursing_instructions?: string;
+  precautions?: string;
+  notes?: string;
+}
+
+export interface AdmissionReviewData {
+  decision: "APPROVE" | "REJECT";
+  review_notes?: string;
+}
+
 export const getAdmissions = () =>
   fetchWithAuth("/clinical/admissions/");
 
 export const getAdmission = (id: number) =>
   fetchWithAuth(`/clinical/admissions/${id}/`);
 
-export const createAdmission = (data: any) =>
-  fetchWithAuth("/clinical/admissions/", {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-
-export const admitPatient = (data: {
-  encounter: number;
-  bed: number;
-}) =>
+export const createAdmissionRequest = (data: AdmissionRequestData) =>
   fetchWithAuth("/clinical/admit/", {
     method: "POST",
     body: JSON.stringify(data),
   });
 
-export const updateAdmission = (
-  id: number,
-  data: any
+export const reviewAdmission = (id: number, data: AdmissionReviewData) =>
+  fetchWithAuth(`/clinical/admissions/${id}/review/`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const allocateAdmissionBed = (admissionId: number, bedId: number) =>
+  fetchWithAuth(`/clinical/admissions/${admissionId}/allocate-bed/`, {
+    method: "POST",
+    body: JSON.stringify({ bed: bedId }),
+  });
+
+export const confirmAdmissionPlacement = (admissionId: number) =>
+  fetchWithAuth(`/clinical/admissions/${admissionId}/confirm-placement/`, {
+    method: "POST",
+  });
+
+export const getAdmissionBedHistory = (admissionId: number) =>
+  fetchWithAuth(`/clinical/admissions/${admissionId}/bed-history/`);
+
+export const transferPatientBed = (
+  admissionId: number,
+  bedId: number,
+  reason?: string
 ) =>
-  fetchWithAuth(`/clinical/admissions/${id}/`, {
+  fetchWithAuth("/clinical/transfer-bed/", {
+    method: "POST",
+    body: JSON.stringify({
+      admission: admissionId,
+      bed: bedId,
+      ...(reason ? { reason } : {}),
+    }),
+  });
+
+export const confirmBedTransfer = (
+  admissionId: number,
+  assignmentId: number
+) =>
+  fetchWithAuth(`/clinical/admissions/${admissionId}/confirm-transfer/`, {
+    method: "POST",
+    body: JSON.stringify({ assignment: assignmentId }),
+  });
+
+export const dischargePatient = (encounterId: number) =>
+  fetchWithAuth("/clinical/discharge/", {
+    method: "POST",
+    body: JSON.stringify({ encounter: encounterId }),
+  });
+
+/* =====================================
+   DISCHARGE MANAGEMENT
+===================================== */
+
+export interface DischargePlanData {
+  admission: number;
+  expected_discharge_date: string;
+  destination?: "HOME" | "TRANSFER" | "REHAB" | "NURSING_HOME" | "HOSPICE" | "OTHER";
+  transport_required?: boolean;
+  caregiver_name?: string;
+  caregiver_phone?: string;
+  home_support_required?: boolean;
+  notes?: string;
+}
+
+export interface DischargeChecklistData {
+  plan: number;
+  item: string;
+  completed?: boolean;
+  remarks?: string;
+}
+
+export interface DischargeBarrierData {
+  plan: number;
+  description: string;
+  resolved?: boolean;
+}
+
+export interface MedicationReconciliationData {
+  admission: number;
+  notes?: string;
+}
+
+export interface MedicationChangeData {
+  reconciliation: number;
+  medication_name: string;
+  home_dose?: string;
+  inpatient_dose?: string;
+  discharge_dose?: string;
+  action: "CONTINUE" | "STOP" | "CHANGE_DOSE" | "NEW";
+  reason?: string;
+}
+
+export const getDischargePlans = () =>
+  fetchWithAuth("/clinical/discharge-plans/");
+
+export const createDischargePlan = (data: DischargePlanData) =>
+  fetchWithAuth("/clinical/discharge-plans/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateDischargePlan = (
+  id: number,
+  data: Partial<DischargePlanData>
+) =>
+  fetchWithAuth(`/clinical/discharge-plans/${id}/`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });
 
-export const deleteAdmission = (id: number) =>
-  fetchWithAuth(`/clinical/admissions/${id}/`, {
-    method: "DELETE",
+export const markDischargePlanReady = (id: number) =>
+  fetchWithAuth(`/clinical/discharge-plans/${id}/mark-ready/`, {
+    method: "POST",
   });
 
+export const getDischargeChecklists = () =>
+  fetchWithAuth("/clinical/discharge-checklists/");
+
+export const updateDischargeChecklist = (
+  id: number,
+  data: Partial<Pick<DischargeChecklistData, "completed" | "remarks">>
+) =>
+  fetchWithAuth(`/clinical/discharge-checklists/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getDischargeBarriers = () =>
+  fetchWithAuth("/clinical/discharge-barriers/");
+
+export const createDischargeBarrier = (data: DischargeBarrierData) =>
+  fetchWithAuth("/clinical/discharge-barriers/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateDischargeBarrier = (
+  id: number,
+  data: Partial<Pick<DischargeBarrierData, "description" | "resolved">>
+) =>
+  fetchWithAuth(`/clinical/discharge-barriers/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getMedicationReconciliations = () =>
+  fetchWithAuth("/clinical/medication-reconciliation/");
+
+export const updateMedicationReconciliation = (
+  id: number,
+  data: Partial<Pick<MedicationReconciliationData, "notes">>
+) =>
+  fetchWithAuth(`/clinical/medication-reconciliation/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const completeMedicationReconciliation = (id: number) =>
+  fetchWithAuth(`/clinical/medication-reconciliation/${id}/complete/`, {
+    method: "POST",
+  });
+
+export const approveMedicationReconciliation = (id: number) =>
+  fetchWithAuth(`/clinical/medication-reconciliation/${id}/approve/`, {
+    method: "POST",
+  });
+
+export const getMedicationChanges = () =>
+  fetchWithAuth("/clinical/medication-changes/");
+
+export const createMedicationChange = (data: MedicationChangeData) =>
+  fetchWithAuth("/clinical/medication-changes/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateMedicationChange = (
+  id: number,
+  data: Partial<MedicationChangeData>
+) =>
+  fetchWithAuth(`/clinical/medication-changes/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
 /* =====================================
    WARD / BED MANAGEMENT
 ===================================== */
@@ -494,13 +671,57 @@ export const getRooms = () =>
 export const getBeds = () =>
   fetchWithAuth("/clinical/beds/");
 
-export const getAvailableBeds = (wardId?: number) =>
-  fetchWithAuth(
-    wardId
-      ? `/clinical/beds/available/?ward=${wardId}`
-      : "/clinical/beds/available/"
-  );
+export const getAvailableBeds = (wardId?: number, roomId?: number) => {
+  const params = new URLSearchParams();
 
+  if (wardId) params.set("ward", String(wardId));
+  if (roomId) params.set("room", String(roomId));
+
+  const query = params.toString();
+
+  return fetchWithAuth(
+    `/clinical/beds/available/${query ? `?${query}` : ""}`
+  );
+};
+
+export const createWard = (data: Record<string, unknown>) =>
+  fetchWithAuth("/clinical/wards/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateWard = (id: number, data: Record<string, unknown>) =>
+  fetchWithAuth(`/clinical/wards/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const createRoom = (data: Record<string, unknown>) =>
+  fetchWithAuth("/clinical/rooms/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateRoom = (id: number, data: Record<string, unknown>) =>
+  fetchWithAuth(`/clinical/rooms/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const createBed = (data: Record<string, unknown>) =>
+  fetchWithAuth("/clinical/beds/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateBed = (id: number, data: Record<string, unknown>) =>
+  fetchWithAuth(`/clinical/beds/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getWardOccupancyDashboard = () =>
+  fetchWithAuth("/clinical/dashboard/ward-occupancy/");
 /* =====================================
    NUTRITION
 ===================================== */
@@ -661,6 +882,11 @@ export const createKitchenProduction = (
     }
   );
 
+export const generateKitchenProductionTickets = (id: number) =>
+  fetchWithAuth(`/clinical/kitchen-production/${id}/generate-tickets/`, {
+    method: "POST",
+  });
+
 // Meal Tickets
 
 export const getMealTickets = () =>
@@ -670,6 +896,21 @@ export const createMealTicket = (data: any) =>
   fetchWithAuth("/clinical/meal-tickets/", {
     method: "POST",
     body: JSON.stringify(data),
+  });
+
+export const prepareMealTicket = (id: number) =>
+  fetchWithAuth(`/clinical/meal-tickets/${id}/prepare/`, {
+    method: "POST",
+  });
+
+export const deliverMealTicket = (id: number) =>
+  fetchWithAuth(`/clinical/meal-tickets/${id}/deliver/`, {
+    method: "POST",
+  });
+
+export const serveMealTicket = (id: number) =>
+  fetchWithAuth(`/clinical/meal-tickets/${id}/serve/`, {
+    method: "POST",
   });
 
 // Meal Intake
@@ -709,12 +950,86 @@ export const createVital = (data: any) =>
     body: JSON.stringify(data),
   });
 
+export const createNursingAssessment = (data: any) =>
+  fetchWithAuth("/clinical/nursing-assessments/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const getNursingAssessment = (encounterId: number) =>
+  fetchWithAuth(
+    `/clinical/nursing-assessments/encounter/${encounterId}/`
+  );
+
+export const updateNursingAssessment = (
+  encounterId: number,
+  data: any
+) =>
+  fetchWithAuth(
+    `/clinical/nursing-assessments/encounter/${encounterId}/`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }
+  );
+
+export interface ActiveDoctor {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  display_name: string;
+}
+
+export const getActiveDoctors = (): Promise<ActiveDoctor[]> =>
+  fetchWithAuth("/clinical/active-doctors/");
+
+export const assignEncounterDoctor = (
+  encounterId: number,
+  doctorId: number
+) =>
+  fetchWithAuth(`/clinical/encounters/${encounterId}/assign-doctor/`, {
+    method: "POST",
+    body: JSON.stringify({ doctor_id: doctorId }),
+  });
+
 export const getPatientVitalsChart = (
   patientId: number
 ) =>
   fetchWithAuth(
     `/clinical/patients/${patientId}/vitals-chart/`
   );
+
+/* =====================================
+   CLINICAL NOTES
+===================================== */
+
+export const getClinicalNotes = (
+  encounterId: number
+) =>
+  fetchWithAuth(
+    `/clinical/clinical-notes/?encounter=${encounterId}`
+  );
+
+export const createClinicalNote = (data: {
+  encounter: number;
+  note: string;
+}) =>
+  fetchWithAuth("/clinical/clinical-notes/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateClinicalNote = (
+  id: number,
+  data: {
+    note: string;
+  }
+) =>
+  fetchWithAuth(`/clinical/clinical-notes/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
 
 /* =====================================
    DIAGNOSIS
@@ -894,6 +1209,52 @@ export const getCompletedLabOrders = () =>
 export const getDrugs = () =>
   fetchWithAuth("/pharmacy/drugs/");
 
+export const registerDrug = (data: {
+  name: string;
+  generic_name: string;
+  strength: string;
+  form: string;
+  manufacturer: string;
+  atc_code: string;
+  is_formulary: boolean;
+  requires_approval: boolean;
+}) =>
+  fetchWithAuth("/pharmacy/drugs/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const retireDrug = (drugId: number) =>
+  fetchWithAuth("/pharmacy/drugs/", {
+    method: "PATCH",
+    body: JSON.stringify({ drug_id: drugId, is_active: false }),
+  });
+
+export const getPharmacyMappingInventoryItems = () =>
+  fetchWithAuth("/pharmacy/inventory-items/");
+
+export const getDrugMappings = () =>
+  fetchWithAuth("/pharmacy/mappings/");
+
+export const createDrugMapping = (data: {
+  drug_id: number;
+  inventory_item_id: number;
+}) =>
+  fetchWithAuth("/pharmacy/mappings/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const approveDrugMapping = (mappingId: number) =>
+  fetchWithAuth("/pharmacy/mappings/" + mappingId + "/approve/", {
+    method: "POST",
+  });
+
+export const deactivateDrugMapping = (mappingId: number) =>
+  fetchWithAuth("/pharmacy/mappings/" + mappingId + "/deactivate/", {
+    method: "POST",
+  });
+
 export const createPrescription = (
   data: any
 ) =>
@@ -904,6 +1265,64 @@ export const createPrescription = (
       body: JSON.stringify(data),
     }
   );
+
+/* ===============================
+   PHARMACY DISPENSING
+=============================== */
+
+export const getPharmacyQueue = () =>
+  fetchWithAuth("/pharmacy/queue/");
+
+export const getPharmacyStock = (
+  search?: string
+) =>
+  fetchWithAuth(
+    search?.trim()
+      ? `/pharmacy/stock/?search=${encodeURIComponent(
+          search.trim()
+        )}`
+      : "/pharmacy/stock/"
+  );
+
+export const getPharmacyHistory = () =>
+  fetchWithAuth("/pharmacy/history/");
+
+export type PharmacyDispensePayload = {
+  inventory_item: number;
+  location: number;
+  quantity: number;
+} & (
+  | { treatment_id: number; prescription_id?: never }
+  | { prescription_id: number; treatment_id?: never }
+);
+
+export const dispensePharmacyItem = (data: PharmacyDispensePayload) =>
+  fetchWithAuth("/pharmacy/dispense/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export type PharmacyPrescriptionReviewPayload =
+  | {
+      decision: "APPROVED";
+      inventory_item: number;
+      is_substitution: boolean;
+      substitution_reason?: string;
+      notes?: string;
+    }
+  | {
+      decision: "QUERY" | "REJECTED";
+      notes: string;
+    };
+
+export const reviewPharmacyPrescription = (
+  prescriptionId: number,
+  data: PharmacyPrescriptionReviewPayload
+) =>
+  fetchWithAuth(`/pharmacy/prescriptions/${prescriptionId}/review/`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
 
 /* =====================================
    FINANCE
@@ -957,6 +1376,28 @@ export const deleteDepartment = (id: number) =>
 
 
 // ===============================
+// SYSTEM USERS
+// ===============================
+
+export const getUsers = () =>
+  fetchWithAuth("/core/users/");
+
+export const getUser = (id: number) =>
+  fetchWithAuth(`/core/users/${id}/`);
+
+export const createUser = (data: any) =>
+  fetchWithAuth("/core/users/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateUser = (id: number, data: any) =>
+  fetchWithAuth(`/core/users/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+// ===============================
 // STAFF
 // ===============================
 
@@ -981,6 +1422,41 @@ export const updateStaff = (
     body: JSON.stringify(data),
   });
 
+
+// USER ACCESS RIGHTS
+
+export const getAccessCatalogue = () =>
+  fetchWithAuth("/core/access-catalogue/");
+
+export const getUserAccessGrants = (userId: number) =>
+  fetchWithAuth(`/core/users/${userId}/access-grants/`);
+
+export const createUserAccessGrantsBulk = (
+  userId: number,
+  data: { module: string; actions: string[] }
+) =>
+  fetchWithAuth(`/core/users/${userId}/access-grants/bulk/`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const createUserAccessGrant = (
+  userId: number,
+  data: { module: string; action: string }
+) =>
+  fetchWithAuth(`/core/users/${userId}/access-grants/`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const deleteUserAccessGrant = (
+  userId: number,
+  grantId: number
+) =>
+  fetchWithAuth(
+    `/core/users/${userId}/access-grants/${grantId}/`,
+    { method: "DELETE" }
+  );
 export const deleteStaff = (id: number) =>
   fetchWithAuth(`/hr/staff/${id}/`, {
     method: "DELETE",
@@ -1171,6 +1647,96 @@ export const deleteInventoryItem = (id: number) =>
     method: "DELETE",
   });
 
+export const getSuppliers = () =>
+  fetchWithAuth("/supply-chain/suppliers/");
+
+export const getSupplier = (id: number) =>
+  fetchWithAuth(`/supply-chain/suppliers/${id}/`);
+
+export const createSupplier = (data: any) =>
+  fetchWithAuth("/supply-chain/suppliers/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateSupplier = (
+  id: number,
+  data: any
+) =>
+  fetchWithAuth(`/supply-chain/suppliers/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getPurchaseRequisitions = () =>
+  fetchWithAuth("/supply-chain/requisitions/");
+
+export const getPurchaseRequisition = (id: number) =>
+  fetchWithAuth(`/supply-chain/requisitions/${id}/`);
+
+export const createPurchaseRequisition = (data: any) =>
+  fetchWithAuth("/supply-chain/requisitions/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const submitPurchaseRequisition = (id: number) =>
+  fetchWithAuth(
+    `/supply-chain/requisitions/${id}/submit/`,
+    {
+      method: "POST",
+    }
+  );
+
+export const approvePurchaseRequisition = (
+  id: number,
+  items: Array<{
+    requisition_item: number;
+    quantity_approved: number;
+  }>
+) =>
+  fetchWithAuth(
+    `/supply-chain/requisitions/${id}/approve/`,
+    {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }
+  );
+
+export const convertPurchaseRequisition = (
+  id: number,
+  data: {
+    order_no: string;
+    supplier: number;
+    items: Array<{
+      requisition_item: number;
+      quantity: number;
+      unit_price: number;
+    }>;
+  }
+) =>
+  fetchWithAuth(
+    `/supply-chain/requisitions/${id}/convert/`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    }
+  );
+
+export const rejectPurchaseRequisition = (
+  id: number,
+  rejection_reason: string
+) =>
+  fetchWithAuth(
+    `/supply-chain/requisitions/${id}/reject/`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        rejection_reason,
+      }),
+    }
+  );
+
 export const getPurchaseOrders = () =>
   fetchWithAuth("/supply-chain/orders/");
 
@@ -1203,6 +1769,38 @@ export const approvePurchaseOrder = (id: number) =>
 export const getStock = () =>
   fetchWithAuth("/supply-chain/stock/");
 
+export const getStockValuation = () =>
+  fetchWithAuth("/supply-chain/stock/valuation/");
+
+export const getStoreLocations = () =>
+  fetchWithAuth("/supply-chain/locations/");
+
+export const getInventoryPrices = () =>
+  fetchWithAuth("/supply-chain/prices/");
+
+export const getInventoryPrice = (id: number) =>
+  fetchWithAuth(`/supply-chain/prices/${id}/`);
+
+export const createInventoryPrice = (data: any) =>
+  fetchWithAuth("/supply-chain/prices/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateInventoryPrice = (
+  id: number,
+  data: any
+) =>
+  fetchWithAuth(`/supply-chain/prices/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const deleteInventoryPrice = (id: number) =>
+  fetchWithAuth(`/supply-chain/prices/${id}/`, {
+    method: "DELETE",
+  });
+
 export const getStockReceipts = () =>
   fetchWithAuth("/supply-chain/receipts/");
 
@@ -1225,6 +1823,15 @@ export const getStockIssues = () =>
 
 export const createStockIssue = (data: any) =>
   fetchWithAuth("/supply-chain/issues/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const getStockTransfers = () =>
+  fetchWithAuth("/supply-chain/transfers/");
+
+export const createStockTransfer = (data: any) =>
+  fetchWithAuth("/supply-chain/transfers/", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -1524,3 +2131,159 @@ export const getCurrentUser = () =>
 
 
 
+
+export const getStockAdjustments = () =>
+  fetchWithAuth("/supply-chain/adjustments/");
+
+export const createStockAdjustment = (data: any) =>
+  fetchWithAuth("/supply-chain/adjustments/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+/* =====================================
+   DOCTOR DASHBOARD
+===================================== */
+
+export interface DoctorDashboardEncounter {
+  encounter_id: number;
+  visit_number: string;
+  patient_id: number;
+  patient_number: string;
+  patient_name: string;
+  encounter_type: string;
+  status: string;
+  visit_date: string;
+  alert_count: number;
+}
+
+export const getDoctorDashboard = (): Promise<DoctorDashboardEncounter[]> =>
+  fetchWithAuth("/clinical/doctor-dashboard/");
+
+
+
+
+
+/* =====================================
+   HEALTHCARE SERVICE CATALOGUE
+===================================== */
+
+export interface HealthcareServiceCategory {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface HealthcareService {
+  id: number;
+  category: number;
+  category_name?: string;
+  parent: number | null;
+  parent_name?: string | null;
+  code: string;
+  name: string;
+  description?: string | null;
+  care_settings: string[];
+  applicable_facility_levels: string[];
+  is_referral_destination: boolean;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface FacilityHealthcareService {
+  id: number;
+  facility: number;
+  service: number;
+  service_name?: string;
+  service_code?: string;
+  department: number | null;
+  department_name?: string | null;
+  local_display_name?: string | null;
+  is_available: boolean;
+  accepts_referrals: boolean;
+  notes?: string | null;
+}
+
+export const getHealthcareServiceCategories = () =>
+  fetchWithAuth("/clinical/service-categories/");
+
+export const createHealthcareServiceCategory = (data: {
+  code: string;
+  name: string;
+  description?: string;
+  sort_order?: number;
+  is_active?: boolean;
+}) =>
+  fetchWithAuth("/clinical/service-categories/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateHealthcareServiceCategory = (
+  id: number,
+  data: Partial<HealthcareServiceCategory>
+) =>
+  fetchWithAuth(`/clinical/service-categories/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getHealthcareServices = () =>
+  fetchWithAuth("/clinical/healthcare-services/");
+
+export const createHealthcareService = (data: {
+  category: number;
+  parent?: number | null;
+  code: string;
+  name: string;
+  description?: string;
+  care_settings: string[];
+  applicable_facility_levels: string[];
+  is_referral_destination: boolean;
+  sort_order?: number;
+  is_active?: boolean;
+}) =>
+  fetchWithAuth("/clinical/healthcare-services/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateHealthcareService = (
+  id: number,
+  data: Partial<HealthcareService>
+) =>
+  fetchWithAuth(`/clinical/healthcare-services/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getFacilityHealthcareServices = () =>
+  fetchWithAuth("/clinical/facility-services/");
+
+export const createFacilityHealthcareService = (data: {
+  service: number;
+  department?: number | null;
+  local_display_name?: string;
+  is_available: boolean;
+  accepts_referrals: boolean;
+  notes?: string;
+}) =>
+  fetchWithAuth("/clinical/facility-services/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateFacilityHealthcareService = (
+  id: number,
+  data: Partial<FacilityHealthcareService>
+) =>
+  fetchWithAuth(`/clinical/facility-services/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getReferralDestinations = () =>
+  fetchWithAuth("/clinical/referral-destinations/");

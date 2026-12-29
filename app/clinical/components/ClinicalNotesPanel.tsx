@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
-import { fetchWithAuth } from "../../lib/api";
+import {
+    fetchWithAuth,
+    getClinicalNotes,
+    createClinicalNote,
+    updateClinicalNote,
+} from "../../lib/api";
 
 interface Props {
     encounterId: number;
@@ -13,6 +18,8 @@ export default function ClinicalNotesPanel({
 }: Props) {
 
     const [saving, setSaving] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [noteId, setNoteId] = useState<number | null>(null);
 
     const [form, setForm] = useState({
         chiefComplaint: "",
@@ -27,6 +34,66 @@ export default function ClinicalNotesPanel({
         plan: "",
     });
 
+    useEffect(() => {
+        let cancelled = false;
+
+        async function loadNotes() {
+            try {
+                setLoading(true);
+
+                const data = await getClinicalNotes(encounterId);
+
+                if (cancelled) {
+                    return;
+                }
+
+                const notes = Array.isArray(data)
+                    ? data
+                    : Array.isArray(data?.results)
+                        ? data.results
+                        : [];
+
+                if (notes.length === 0) {
+                    setNoteId(null);
+                    return;
+                }
+
+                const latest = notes[0];
+
+                setNoteId(latest.id);
+
+                if (latest.note) {
+                    try {
+                        const parsed = JSON.parse(latest.note);
+
+                        setForm(prev => ({
+                            ...prev,
+                            ...parsed,
+                        }));
+                    } catch {
+                        setForm(prev => ({
+                            ...prev,
+                            assessment: latest.note,
+                        }));
+                    }
+                }
+
+            } catch (error) {
+                console.error("Failed to load clinical notes:", error);
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        loadNotes();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [encounterId]);
+
     function update(field: string, value: string) {
         setForm(prev => ({
             ...prev,
@@ -40,29 +107,26 @@ export default function ClinicalNotesPanel({
 
             setSaving(true);
 
-            await fetch(
-                `${process.env.NEXT_PUBLIC_API_URL}/clinical/notes/`,
-                {
-                    method: "POST",
+            const payload = {
+                encounter: encounterId,
+                note: JSON.stringify(form),
+            };
 
-                    credentials: "include",
-
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-
-                    body: JSON.stringify({
-
-                        encounter: encounterId,
-
-                        note: JSON.stringify(form),
-
-                    }),
-
-                }
-            );
+            if (noteId) {
+                await updateClinicalNote(noteId, {
+                    note: payload.note,
+                });
+            } else {
+                const created = await createClinicalNote(payload);
+                setNoteId(created.id);
+            }
 
             alert("Clinical notes saved.");
+
+        } catch (error) {
+
+            console.error("Failed to save clinical notes:", error);
+            alert("Failed to save clinical notes.");
 
         } finally {
 
@@ -92,7 +156,7 @@ export default function ClinicalNotesPanel({
 
                 <button
                     onClick={saveNotes}
-                    disabled={saving}
+                    disabled={saving || loading}
                     className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-white hover:bg-blue-700"
                 >
                     <Save size={18} />

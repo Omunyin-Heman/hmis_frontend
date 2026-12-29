@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { createEncounter } from "@/app/lib/api";
-
 export default function PatientQuickActions({
   patient,
 }: {
@@ -12,40 +10,30 @@ export default function PatientQuickActions({
 }) {
   const router = useRouter();
 
-  async function startEncounter() {
-    try {
-      const encounter = await createEncounter({
-        patient: patient.id,
-      });
-
-      router.push(
-        `/patients/${patient.id}/triage?encounter=${encounter.id}`
-      );
-    } catch (err) {
-      console.error(err);
-      alert("Unable to start encounter");
-    }
+  function bookAppointment() {
+    router.push(`/appointments/new?patient=${patient.id}`);
   }
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
 
       <button
-        onClick={startEncounter}
+        type="button"
+        onClick={bookAppointment}
         className="rounded-lg bg-green-600 text-white p-3 font-semibold"
       >
-        Start Visit
+        Book Appointment
       </button>
 
       <Link
-        href={`/patients/${patient.id}/triage`}
+        href={`/appointments?patient=${patient.id}`}
         className="rounded-lg bg-blue-600 text-white p-3 text-center font-semibold"
       >
-        Triage
+        Appointments
       </Link>
 
       <Link
-        href={`/doctor/encounter`}
+        href={`/doctor/encounter?patient=${patient.id}`}
         className="rounded-lg bg-indigo-600 text-white p-3 text-center font-semibold"
       >
         Consultation
@@ -73,7 +61,7 @@ export default function PatientQuickActions({
       </Link>
 
       <Link
-        href="/reports"
+        href={`/reports?patient=${patient.id}`}
         className="rounded-lg bg-gray-800 text-white p-3 text-center font-semibold"
       >
         History

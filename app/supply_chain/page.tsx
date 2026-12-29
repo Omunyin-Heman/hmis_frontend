@@ -6,15 +6,32 @@ import {
   createInventoryItem,
   createPurchaseOrder as createPurchaseOrderApi,
   createStockIssue,
+  createInventoryPrice,
   createStockReceipt,
+  createStockAdjustment,
+  createStockTransfer,
   deleteInventoryItem as deleteInventoryItemApi,
+  deleteInventoryPrice,
   getInventory,
   getPurchaseOrders,
   getStock,
+  getStockValuation,
+  getStoreLocations,
+  getInventoryPrices,
   getStockIssues,
   getStockLedger,
   getStockReceipts,
+  getStockTransfers,
+  getSuppliers,
   updateInventoryItem,
+  updateInventoryPrice,
+  approvePurchaseRequisition as approvePurchaseRequisitionApi,
+  convertPurchaseRequisition,
+  createPurchaseRequisition,
+  getDepartments,
+  getPurchaseRequisitions,
+  rejectPurchaseRequisition as rejectPurchaseRequisitionApi,
+  submitPurchaseRequisition as submitPurchaseRequisitionApi,
 } from "../lib/api";
 
 type InventoryItem = {
@@ -22,6 +39,8 @@ type InventoryItem = {
   name: string;
   category: string;
   unit: string;
+  manufacturer_code?: string;
+  pack_size?: string;
   reorder_level: number;
   facility?: number;
   created_at?: string;
@@ -35,6 +54,82 @@ type StockItem = {
   low_stock: boolean;
 };
 
+type StoreLocation = {
+  id: number;
+  name: string;
+  code: string;
+  location_type: string;
+  is_active: boolean;
+};
+
+type InventoryPrice = {
+  id: number;
+  facility?: number;
+  item: number;
+  item_name?: string;
+  item_unit?: string;
+  location: number;
+  location_name?: string;
+  location_code?: string;
+  selling_price: string | number;
+  effective_from?: string;
+  effective_to?: string | null;
+  is_active: boolean;
+  created_at?: string;
+};
+
+type Supplier = {
+  id: number;
+  name: string;
+  supplier_code: string;
+  contact_person?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  tax_pin?: string;
+  registration_number?: string;
+  is_active: boolean;
+};
+
+type Department = {
+  id: number;
+  name: string;
+  description?: string | null;
+};
+
+type PurchaseRequisitionItem = {
+  id?: number;
+  requisition?: number;
+  facility?: number;
+  item: number;
+  item_name?: string;
+  item_unit?: string;
+  quantity_requested: number;
+  quantity_approved?: number | null;
+  notes?: string | null;
+};
+
+type PurchaseRequisition = {
+  id: number;
+  facility?: number;
+  requisition_no: string;
+  department: number;
+  department_name?: string;
+  requested_by?: number | null;
+  requested_by_name?: string | null;
+  status: string;
+  priority: string;
+  justification?: string | null;
+  requested_date: string;
+  approved_by?: number | null;
+  approved_by_name?: string | null;
+  approved_at?: string | null;
+  rejection_reason?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  items: PurchaseRequisitionItem[];
+};
+
 type PurchaseOrderItem = {
   id?: number;
   item: number;
@@ -45,7 +140,7 @@ type PurchaseOrderItem = {
 type PurchaseOrder = {
   id: number;
   order_no: string;
-  supplier: string;
+  supplier: number | null;
   status: string;
   order_date: string;
   facility?: number;
@@ -112,10 +207,14 @@ type Notice = {
 
 type Tab =
   | "dashboard"
+  | "requisitions"
   | "inventory"
   | "purchasing"
   | "receiving"
+  | "transferring"
+  | "adjusting"
   | "issuing"
+  | "pricing"
   | "history";
 
 const CATEGORIES = [
@@ -147,10 +246,20 @@ const ISSUE_STATUSES = [
 export default function SupplyChainPage() {
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [stock, setStock] = useState<StockItem[]>([]);
+  const [stockValuation, setStockValuation] = useState<any[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [prices, setPrices] = useState<InventoryPrice[]>([]);
   const [receipts, setReceipts] = useState<StockReceipt[]>([]);
   const [issues, setIssues] = useState<StockIssue[]>([]);
+  const [transfers, setTransfers] = useState<any[]>([]);
   const [ledger, setLedger] = useState<StockLedgerEntry[]>([]);
+  const [requisitions, setRequisitions] =
+    useState<PurchaseRequisition[]>([]);
+  const [departments, setDepartments] =
+    useState<Department[]>([]);
+
+  const [locations, setLocations] = useState<StoreLocation[]>([]);
 
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
 
@@ -158,15 +267,39 @@ export default function SupplyChainPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [showInventoryForm, setShowInventoryForm] = useState(false);
-  const [editingItem, setEditingItem] =
-    useState<InventoryItem | null>(null);
+    const [showInventoryForm, setShowInventoryForm] = useState(false);
+    const [editingItem, setEditingItem] =
+      useState<InventoryItem | null>(null);
 
-  const [showPOForm, setShowPOForm] = useState(false);
+    const [showPOForm, setShowPOForm] = useState(false);
 
-  const [inventorySearch, setInventorySearch] = useState("");
-  const [poSearch, setPoSearch] = useState("");
-  const [historySearch, setHistorySearch] = useState("");
+    const [showRequisitionForm, setShowRequisitionForm] =
+      useState(false);
+    const [requisitionSearch, setRequisitionSearch] =
+      useState("");
+    const [requisitionForm, setRequisitionForm] = useState({
+      requisition_no: "",
+      department: "",
+      priority: "normal",
+      justification: "",
+    });
+    const [requisitionItems, setRequisitionItems] = useState<
+      {
+        item: string;
+        quantity_requested: string;
+        notes: string;
+      }[]
+    >([
+      {
+        item: "",
+        quantity_requested: "1",
+        notes: "",
+      },
+    ]);
+
+    const [inventorySearch, setInventorySearch] = useState("");
+    const [poSearch, setPoSearch] = useState("");
+    const [historySearch, setHistorySearch] = useState("");
 
   const [historyType, setHistoryType] = useState<
     "all" | "receipt" | "issue" | "adjustment"
@@ -176,7 +309,23 @@ export default function SupplyChainPage() {
     name: "",
     category: "consumable",
     unit: "",
+    manufacturer_code: "",
+    pack_size: "",
     reorder_level: "0",
+  });
+
+  const [showPricingForm, setShowPricingForm] = useState(false);
+  const [editingPrice, setEditingPrice] =
+    useState<InventoryPrice | null>(null);
+
+  const [pricingSearch, setPricingSearch] = useState("");
+
+  const [pricingForm, setPricingForm] = useState({
+    item: "",
+    location: "",
+    selling_price: "0",
+    effective_to: "",
+    is_active: true,
   });
 
   const [poForm, setPoForm] = useState({
@@ -200,17 +349,65 @@ export default function SupplyChainPage() {
   ]);
 
   const [receiptForm, setReceiptForm] = useState({
+    purchase_order: "",
+    location: "",
     item: "",
+    batch_number: "",
+    expiry_date: "",
+    unit_cost: "",
     quantity_received: "1",
     status: "received",
   });
 
   const [issueForm, setIssueForm] = useState({
     issued_to: "",
+    location: "",
     item: "",
     quantity_issued: "1",
     status: "issued",
   });
+
+  const [transferForm, setTransferForm] = useState({
+    transfer_no: "",
+    source_location: "",
+    destination_location: "",
+    item: "",
+    batch: "",
+    quantity: "1",
+    status: "completed",
+    notes: "",
+  });
+
+  const [adjustmentForm, setAdjustmentForm] = useState({
+    adjustment_no: "",
+    location: "",
+    reason: "",
+    item: "",
+    batch: "",
+    adjusted_quantity: "0",
+    status: "completed",
+    notes: "",
+  });
+  const [showConvertPOForm, setShowConvertPOForm] =
+  useState(false);
+
+  const [convertingRequisition, setConvertingRequisition] =
+  useState<PurchaseRequisition | null>(null);
+
+  const [convertPOForm, setConvertPOForm] = useState({
+    order_no: "",
+    supplier: "",
+  });
+
+  const [convertPOItems, setConvertPOItems] = useState<
+    {
+      requisition_item: number;
+      item: number;
+      item_name: string;
+      quantity: string;
+      unit_price: string;
+    }[]
+  >([]);
 
   async function loadSupplyChain() {
     setLoading(true);
@@ -219,17 +416,31 @@ export default function SupplyChainPage() {
       const [
         itemsResponse,
         stockResponse,
+        stockValuationResponse,
         poResponse,
         receiptsResponse,
         issuesResponse,
+        transfersResponse,
         ledgerResponse,
+        suppliersResponse,
+        requisitionsResponse,
+        departmentsResponse,
+        locationsResponse,
+        pricesResponse,
       ] = await Promise.all([
         getInventory(),
         getStock(),
+        getStockValuation(),
         getPurchaseOrders(),
         getStockReceipts(),
         getStockIssues(),
+        getStockTransfers(),
         getStockLedger(),
+        getSuppliers(),
+        getPurchaseRequisitions(),
+        getDepartments(),
+        getStoreLocations(),
+        getInventoryPrices(),
       ]);
 
       const normalizeList = (data: unknown): any[] =>
@@ -241,10 +452,26 @@ export default function SupplyChainPage() {
 
       setItems(normalizeList(itemsResponse));
       setStock(normalizeList(stockResponse));
+      setStockValuation(
+        normalizeList(stockValuationResponse?.batches)
+      );
       setPurchaseOrders(normalizeList(poResponse));
       setReceipts(normalizeList(receiptsResponse));
       setIssues(normalizeList(issuesResponse));
+      setTransfers(normalizeList(transfersResponse));
       setLedger(normalizeList(ledgerResponse));
+      setSuppliers(normalizeList(suppliersResponse));
+      setRequisitions(
+        normalizeList(requisitionsResponse)
+      );
+      setDepartments(
+        normalizeList(departmentsResponse)
+      );
+
+      setLocations(
+        normalizeList(locationsResponse)
+      );
+      setPrices(normalizeList(pricesResponse));
     } catch (error) {
       console.error(error);
 
@@ -292,6 +519,8 @@ export default function SupplyChainPage() {
       name: "",
       category: "consumable",
       unit: "",
+      manufacturer_code: "",
+      pack_size: "",
       reorder_level: "0",
     });
 
@@ -305,6 +534,8 @@ export default function SupplyChainPage() {
       name: item.name,
       category: item.category,
       unit: item.unit,
+      manufacturer_code: item.manufacturer_code ?? "",
+      pack_size: item.pack_size ?? "",
       reorder_level: String(item.reorder_level),
     });
 
@@ -336,6 +567,8 @@ export default function SupplyChainPage() {
         name: inventoryForm.name.trim(),
         category: inventoryForm.category,
         unit: inventoryForm.unit.trim(),
+        manufacturer_code: inventoryForm.manufacturer_code.trim(),
+        pack_size: inventoryForm.pack_size.trim(),
         reorder_level:
           Number(inventoryForm.reorder_level) || 0,
       };
@@ -368,6 +601,122 @@ export default function SupplyChainPage() {
     }
   }
 
+  function openCreatePricing() {
+    setEditingPrice(null);
+
+    setPricingForm({
+      item: "",
+      location: "",
+      selling_price: "0",
+      effective_to: "",
+      is_active: true,
+    });
+
+    setShowPricingForm(true);
+  }
+
+  function openEditPricing(price: InventoryPrice) {
+    setEditingPrice(price);
+
+    setPricingForm({
+      item: String(price.item),
+      location: String(price.location),
+      selling_price: String(price.selling_price),
+      effective_to: price.effective_to
+        ? price.effective_to.slice(0, 10)
+        : "",
+      is_active: price.is_active,
+    });
+
+    setShowPricingForm(true);
+  }
+
+  async function savePricing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!pricingForm.item) {
+      showError(new Error("Inventory item is required."));
+      return;
+    }
+
+    if (!pricingForm.location) {
+      showError(new Error("Store location is required."));
+      return;
+    }
+
+    const sellingPrice = Number(pricingForm.selling_price);
+
+    if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+      showError(
+        new Error("Selling price must be a valid non-negative amount.")
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const payload = {
+        item: Number(pricingForm.item),
+        location: Number(pricingForm.location),
+        selling_price: sellingPrice,
+        effective_to: pricingForm.effective_to || null,
+        is_active: pricingForm.is_active,
+      };
+
+      if (editingPrice) {
+        await updateInventoryPrice(
+          editingPrice.id,
+          payload
+        );
+
+        showSuccess(
+          "Selling price updated successfully."
+        );
+      } else {
+        await createInventoryPrice(payload);
+
+        showSuccess(
+          "Selling price created successfully."
+        );
+      }
+
+      setShowPricingForm(false);
+      setEditingPrice(null);
+
+      await loadSupplyChain();
+    } catch (error) {
+      showError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deletePricing(price: InventoryPrice) {
+    if (
+      !window.confirm(
+        `Delete the selling price for ${price.item_name ?? "this item"}?`
+      )
+    ) {
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      await deleteInventoryPrice(price.id);
+
+      showSuccess(
+        "Selling price deleted successfully."
+      );
+
+      await loadSupplyChain();
+    } catch (error) {
+      showError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
   async function deleteInventoryItem(item: InventoryItem) {
     const confirmed = window.confirm(
       `Delete "${item.name}"?\n\nOnly inventory master data will be deleted. Items referenced by stock transactions may be protected by the backend.`
@@ -430,6 +779,349 @@ export default function SupplyChainPage() {
     );
   }
 
+    async function savePurchaseRequisition(
+      event: FormEvent<HTMLFormElement>
+    ) {
+        event.preventDefault();
+
+        if (!requisitionForm.requisition_no.trim()) {
+          showError(new Error("Requisition number is required."));
+          return;
+        }
+
+        if (!requisitionForm.department) {
+          showError(new Error("Select a department."));
+          return;
+        }
+
+        if (!requisitionForm.justification.trim()) {
+          showError(new Error("Justification is required."));
+          return;
+        }
+
+        const validItems = requisitionItems.filter(
+          (entry) => entry.item && Number(entry.quantity_requested) > 0
+        );
+
+        if (validItems.length === 0) {
+          showError(
+            new Error("Add at least one inventory item with a valid quantity.")
+          );
+          return;
+        }
+
+        const itemIds = validItems.map((entry) => Number(entry.item));
+
+        if (new Set(itemIds).size !== itemIds.length) {
+          showError(
+            new Error("Each inventory item can only be added once.")
+          );
+          return;
+        }
+
+        setSaving(true);
+
+        try {
+          await createPurchaseRequisition({
+            requisition_no: requisitionForm.requisition_no.trim(),
+            department: Number(requisitionForm.department),
+            priority: requisitionForm.priority,
+            justification: requisitionForm.justification.trim(),
+            items: validItems.map((entry) => ({
+              item: Number(entry.item),
+              quantity_requested: Number(entry.quantity_requested),
+              notes: entry.notes.trim() || null,
+            })),
+          });
+
+          setShowRequisitionForm(false);
+
+          setRequisitionForm({
+            requisition_no: "",
+            department: "",
+            priority: "normal",
+            justification: "",
+          });
+
+          setRequisitionItems([
+            {
+              item: "",
+              quantity_requested: "1",
+              notes: "",
+            },
+          ]);
+
+          await loadSupplyChain();
+
+          setNotice({
+            type: "success",
+            message: "Purchase requisition created successfully.",
+          });
+        } catch (error) {
+          showError(error);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      async function submitPurchaseRequisition(id: number) {
+        setSaving(true);
+
+        try {
+          await submitPurchaseRequisitionApi(id);
+          await loadSupplyChain();
+
+          setNotice({
+            type: "success",
+            message: "Purchase requisition submitted successfully.",
+          });
+        } catch (error) {
+          showError(error);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      async function approvePurchaseRequisition(
+        requisition: PurchaseRequisition
+      ) {
+        const approvedItems = [];
+
+        for (const item of requisition.items) {
+          const defaultQuantity =
+            item.quantity_approved ?? item.quantity_requested;
+
+          const value = window.prompt(
+            `Approved quantity for ${item.item_name ?? `Item #${item.item}`} (requested: ${item.quantity_requested}):`,
+            String(defaultQuantity)
+          );
+
+          if (value === null) {
+            return;
+          }
+
+          const quantity = Number(value);
+
+          if (
+            !Number.isInteger(quantity) ||
+            quantity < 1 ||
+            quantity > item.quantity_requested
+          ) {
+            showError(
+              new Error(
+                `Approved quantity for ${
+                  item.item_name ?? `Item #${item.item}`
+                } must be between 1 and ${item.quantity_requested}.`
+              )
+            );
+            return;
+          }
+
+          if (!item.id) {
+            showError(
+              new Error("A requisition item ID is missing.")
+            );
+            return;
+          }
+
+          approvedItems.push({
+            requisition_item: item.id,
+            quantity_approved: quantity,
+          });
+        }
+
+        setSaving(true);
+
+        try {
+          await approvePurchaseRequisitionApi(
+            requisition.id,
+            approvedItems
+          );
+
+          await loadSupplyChain();
+
+          setNotice({
+            type: "success",
+            message:
+              "Purchase requisition approved successfully.",
+          });
+        } catch (error) {
+          showError(error);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      function openConvertPOForm(
+        requisition: PurchaseRequisition
+      ) {
+        const approvedItems = requisition.items.map((item) => ({
+          requisition_item: item.id as number,
+          item: item.item,
+          item_name:
+            item.item_name ?? `Item #${item.item}`,
+          quantity: String(
+            item.quantity_approved ??
+              item.quantity_requested
+          ),
+          unit_price: "0",
+        }));
+
+        if (
+          approvedItems.some(
+            (item) => !item.requisition_item
+          )
+        ) {
+          showError(
+            new Error(
+              "One or more requisition items are missing their IDs."
+            )
+          );
+          return;
+        }
+
+        setConvertingRequisition(requisition);
+
+        setConvertPOForm({
+          order_no: `PO-${requisition.requisition_no}`,
+          supplier: "",
+        });
+
+        setConvertPOItems(approvedItems);
+
+        setShowConvertPOForm(true);
+      }
+
+      async function convertRequisitionToPO(
+        event: FormEvent<HTMLFormElement>
+      ) {
+        event.preventDefault();
+
+        if (!convertingRequisition) {
+          return;
+        }
+
+        if (!convertPOForm.order_no.trim()) {
+          showError(
+            new Error(
+              "Purchase order number is required."
+            )
+          );
+          return;
+        }
+
+        if (!convertPOForm.supplier) {
+          showError(
+            new Error("Supplier is required.")
+          );
+          return;
+        }
+
+        if (convertPOItems.length === 0) {
+          showError(
+            new Error(
+              "The requisition has no approved items."
+            )
+          );
+          return;
+        }
+
+        const invalidItem = convertPOItems.find(
+          (item) =>
+            !Number.isInteger(Number(item.quantity)) ||
+            Number(item.quantity) < 1 ||
+            Number(item.unit_price) < 0
+        );
+
+        if (invalidItem) {
+          showError(
+            new Error(
+              `Enter a valid quantity and unit price for ${invalidItem.item_name}.`
+            )
+          );
+          return;
+        }
+
+        setSaving(true);
+
+        try {
+          await convertPurchaseRequisition(
+            convertingRequisition.id,
+            {
+              order_no:
+                convertPOForm.order_no.trim(),
+              supplier: Number(
+                convertPOForm.supplier
+              ),
+              items: convertPOItems.map((item) => ({
+                requisition_item:
+                  item.requisition_item,
+                quantity: Number(item.quantity),
+                unit_price: Number(
+                  item.unit_price
+                ),
+              })),
+            }
+          );
+
+          setShowConvertPOForm(false);
+          setConvertingRequisition(null);
+          setConvertPOForm({
+            order_no: "",
+            supplier: "",
+          });
+          setConvertPOItems([]);
+
+          await loadSupplyChain();
+
+          showSuccess(
+            `Requisition ${convertingRequisition.requisition_no} converted to a purchase order.`
+          );
+        } catch (error) {
+          showError(error);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      async function rejectPurchaseRequisition(id: number) {
+        const reason = window.prompt(
+          "Enter the reason for rejecting this requisition:"
+        );
+
+        if (reason === null) {
+          return;
+        }
+
+        if (!reason.trim()) {
+          showError(
+            new Error("A rejection reason is required.")
+          );
+          return;
+        }
+
+        setSaving(true);
+
+        try {
+          await rejectPurchaseRequisitionApi(
+            id,
+            reason.trim()
+          );
+
+          await loadSupplyChain();
+
+          setNotice({
+            type: "success",
+            message: "Purchase requisition rejected.",
+          });
+        } catch (error) {
+          showError(error);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+
   async function createPurchaseOrder(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -444,7 +1136,7 @@ export default function SupplyChainPage() {
       return;
     }
 
-    if (!poForm.supplier.trim()) {
+    if (!poForm.supplier) {
       showError(
         new Error("Supplier is required.")
       );
@@ -472,7 +1164,7 @@ export default function SupplyChainPage() {
     try {
       await createPurchaseOrderApi({
         order_no: poForm.order_no.trim(),
-        supplier: poForm.supplier.trim(),
+        supplier: Number(poForm.supplier),
         status: poForm.status,
         items: validItems.map((item) => ({
           item: Number(item.item),
@@ -549,9 +1241,26 @@ export default function SupplyChainPage() {
       return;
     }
 
+    if (!receiptForm.location) {
+      showError(
+        new Error("Select a store location.")
+      );
+      return;
+    }
+
     const quantity = Number(
       receiptForm.quantity_received
     );
+
+    const unitCost =
+      receiptForm.unit_cost.trim() === ""
+        ? null
+        : Number(receiptForm.unit_cost);
+
+    if (unitCost !== null && unitCost < 0) {
+      showError(new Error("Buying price cannot be negative."));
+      return;
+    }
 
     if (quantity <= 0) {
       showError(
@@ -566,25 +1275,33 @@ export default function SupplyChainPage() {
 
     try {
       await createStockReceipt({
+        purchase_order: Number(receiptForm.purchase_order),
+        location: Number(receiptForm.location),
         status: receiptForm.status,
         items: [
           {
             item: Number(receiptForm.item),
+            batch_number: receiptForm.batch_number.trim(),
+            expiry_date: receiptForm.expiry_date || null,
+            unit_cost: unitCost,
             quantity_received: quantity,
           },
         ],
       });
-
       showSuccess(
         "Stock received and added to the stock ledger."
       );
 
-      setReceiptForm({
-        item: "",
-        quantity_received: "1",
-        status: "received",
-      });
-
+    setReceiptForm({
+      purchase_order: "",
+      location: "",
+      item: "",
+      batch_number: "",
+      expiry_date: "",
+      unit_cost: "",
+      quantity_received: "1",
+      status: "received",
+    });
       await loadSupplyChain();
     } catch (error) {
       showError(error);
@@ -605,12 +1322,20 @@ export default function SupplyChainPage() {
       return;
     }
 
+    if (!issueForm.location) {
+      showError(
+        new Error("Select a store location.")
+      );
+      return;
+    }
+
     if (!issueForm.item) {
       showError(
         new Error("Select an inventory item.")
       );
       return;
     }
+
 
     const quantity = Number(
       issueForm.quantity_issued
@@ -650,6 +1375,7 @@ export default function SupplyChainPage() {
     try {
       await createStockIssue({
         issued_to: issueForm.issued_to.trim(),
+        location: Number(issueForm.location),
         status: issueForm.status,
         items: [
           {
@@ -665,6 +1391,7 @@ export default function SupplyChainPage() {
 
       setIssueForm({
         issued_to: "",
+        location: "",
         item: "",
         quantity_issued: "1",
         status: "issued",
@@ -678,6 +1405,256 @@ export default function SupplyChainPage() {
     }
   }
 
+  async function transferStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!transferForm.source_location) {
+      showError(new Error("Select a source store location."));
+      return;
+    }
+
+    if (!transferForm.destination_location) {
+      showError(new Error("Select a destination store location."));
+      return;
+    }
+
+    if (
+      transferForm.source_location ===
+      transferForm.destination_location
+    ) {
+      showError(
+        new Error(
+          "Source and destination locations must be different."
+        )
+      );
+      return;
+    }
+
+    if (!transferForm.item) {
+      showError(new Error("Select an inventory item."));
+      return;
+    }
+
+    if (!transferForm.batch) {
+      showError(new Error("Select an available stock batch."));
+      return;
+    }
+
+    const quantity = Number(transferForm.quantity);
+
+    if (quantity <= 0) {
+      showError(
+        new Error(
+          "Transfer quantity must be greater than zero."
+        )
+      );
+      return;
+    }
+
+    const selectedItem = getItemById(
+      Number(transferForm.item)
+    );
+
+    const selectedSourceLocation = locations.find(
+      (location) =>
+        location.id ===
+        Number(transferForm.source_location)
+    );
+
+    const selectedBatch = stockValuation.find(
+      (batch) =>
+        Number(batch.batch_id) ===
+          Number(transferForm.batch) &&
+        batch.item === selectedItem?.name &&
+        batch.location === selectedSourceLocation?.name
+    );
+
+    if (!selectedBatch) {
+      showError(
+        new Error(
+          "The selected stock batch is no longer available at the source location."
+        )
+      );
+      return;
+    }
+
+    if (
+      quantity >
+      Number(selectedBatch.quantity_available ?? 0)
+    ) {
+      showError(
+        new Error(
+          `Insufficient batch stock. Available: ${selectedBatch.quantity_available ?? 0}.`
+        )
+      );
+      return;
+    }
+
+    const transferNo =
+      transferForm.transfer_no.trim() ||
+      `TRF-${new Date()
+        .toISOString()
+        .replace(/\D/g, "")
+        .slice(0, 14)}`;
+
+    setSaving(true);
+
+    try {
+      await createStockTransfer({
+        transfer_no: transferNo,
+        source_location: Number(
+          transferForm.source_location
+        ),
+        destination_location: Number(
+          transferForm.destination_location
+        ),
+        status: transferForm.status,
+        notes: transferForm.notes.trim(),
+        items: [
+          {
+            item: Number(transferForm.item),
+            batch: Number(transferForm.batch),
+            quantity,
+          },
+        ],
+      });
+
+      showSuccess(
+        "Stock transferred successfully and recorded in the stock ledger."
+      );
+
+      setTransferForm({
+        transfer_no: "",
+        source_location: "",
+        destination_location: "",
+        item: "",
+        batch: "",
+        quantity: "1",
+        status: "completed",
+        notes: "",
+      });
+
+      await loadSupplyChain();
+    } catch (error) {
+      showError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function adjustStock(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (!adjustmentForm.location) {
+      showError(new Error("Select a store location."));
+      return;
+    }
+
+    if (!adjustmentForm.item) {
+      showError(new Error("Select an inventory item."));
+      return;
+    }
+
+    if (!adjustmentForm.batch) {
+      showError(new Error("Select an available stock batch."));
+      return;
+    }
+
+    if (!adjustmentForm.reason.trim()) {
+      showError(new Error("Enter a reason for the stock adjustment."));
+      return;
+    }
+
+    const adjustedQuantity = Number(
+      adjustmentForm.adjusted_quantity
+    );
+
+    if (
+      !Number.isInteger(adjustedQuantity) ||
+      adjustedQuantity < 0
+    ) {
+      showError(
+        new Error(
+          "Adjusted quantity must be a whole number of zero or greater."
+        )
+      );
+      return;
+    }
+
+    const selectedItem = getItemById(
+      Number(adjustmentForm.item)
+    );
+
+    const selectedLocation = locations.find(
+      (location) =>
+        location.id === Number(adjustmentForm.location)
+    );
+
+    const selectedBatch = stockValuation.find(
+      (batch) =>
+        Number(batch.batch_id) ===
+          Number(adjustmentForm.batch) &&
+        batch.item === selectedItem?.name &&
+        batch.location === selectedLocation?.name
+    );
+
+    if (!selectedBatch) {
+      showError(
+        new Error(
+          "The selected stock batch is no longer available at the selected location."
+        )
+      );
+      return;
+    }
+
+    const adjustmentNo =
+      adjustmentForm.adjustment_no.trim() ||
+      `ADJ-${new Date()
+        .toISOString()
+        .replace(/\D/g, "")
+        .slice(0, 14)}`;
+
+    setSaving(true);
+
+    try {
+      await createStockAdjustment({
+        adjustment_no: adjustmentNo,
+        location: Number(adjustmentForm.location),
+        reason: adjustmentForm.reason.trim(),
+        status: adjustmentForm.status,
+        notes: adjustmentForm.notes.trim(),
+        items: [
+          {
+            item: Number(adjustmentForm.item),
+            batch: Number(adjustmentForm.batch),
+            adjusted_quantity: adjustedQuantity,
+          },
+        ],
+      });
+
+      showSuccess(
+        "Stock adjusted successfully and recorded in the stock ledger."
+      );
+
+      setAdjustmentForm({
+        adjustment_no: "",
+        location: "",
+        reason: "",
+        item: "",
+        batch: "",
+        adjusted_quantity: "0",
+        status: "completed",
+        notes: "",
+      });
+
+      await loadSupplyChain();
+    } catch (error) {
+      showError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
   function getItemName(itemId: number) {
     return (
       items.find(
@@ -772,6 +1749,27 @@ export default function SupplyChainPage() {
     );
   }, [items, inventorySearch]);
 
+  const filteredPrices = useMemo(() => {
+    const query =
+      pricingSearch.trim().toLowerCase();
+
+    if (!query) {
+      return prices;
+    }
+
+    return prices.filter(
+      (price) =>
+        (price.item_name ?? "")
+          .toLowerCase()
+          .includes(query) ||
+        (price.location_name ?? "")
+          .toLowerCase()
+          .includes(query) ||
+        (price.location_code ?? "")
+          .toLowerCase()
+          .includes(query)
+    );
+  }, [prices, pricingSearch]);
   const filteredOrders = useMemo(() => {
     const query =
       poSearch.trim().toLowerCase();
@@ -785,14 +1783,16 @@ export default function SupplyChainPage() {
         order.order_no
           .toLowerCase()
           .includes(query) ||
-        order.supplier
+        (suppliers.find(
+          (supplier) => supplier.id === order.supplier
+        )?.name ?? "")
           .toLowerCase()
           .includes(query) ||
         order.status
           .toLowerCase()
           .includes(query)
     );
-  }, [purchaseOrders, poSearch]);
+  }, [purchaseOrders, poSearch, suppliers]);
 
   const filteredLedger = useMemo(() => {
     const query =
@@ -888,7 +1888,7 @@ export default function SupplyChainPage() {
               disabled={loading || saving}
               className="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
-              ↻ Refresh
+              --- Refresh
             </button>
 
             <button
@@ -979,12 +1979,29 @@ export default function SupplyChainPage() {
             </TabButton>
 
             <TabButton
+              active={activeTab === "requisitions"}
+              onClick={() =>
+                setActiveTab("requisitions")
+              }
+            >
+              Requisitions
+            </TabButton>
+
+            <TabButton
               active={activeTab === "inventory"}
               onClick={() =>
                 setActiveTab("inventory")
               }
             >
               Inventory
+            </TabButton>
+            <TabButton
+              active={activeTab === "pricing"}
+              onClick={() =>
+                setActiveTab("pricing")
+              }
+            >
+              Pricing
             </TabButton>
 
             <TabButton
@@ -1015,6 +2032,24 @@ export default function SupplyChainPage() {
             </TabButton>
 
             <TabButton
+              active={activeTab === "transferring"}
+              onClick={() =>
+                setActiveTab("transferring")
+              }
+            >
+              Transfer Stock
+            </TabButton>
+
+            <TabButton
+              active={activeTab === "adjusting"}
+              onClick={() =>
+                setActiveTab("adjusting")
+              }
+            >
+              Adjust Stock
+            </TabButton>
+
+            <TabButton
               active={activeTab === "history"}
               onClick={() =>
                 setActiveTab("history")
@@ -1035,6 +2070,7 @@ export default function SupplyChainPage() {
               <Dashboard
                 stock={stock}
                 purchaseOrders={purchaseOrders}
+                suppliers={suppliers}
                 lowStockCount={lowStockCount}
                 receipts={receipts}
                 issues={issues}
@@ -1056,6 +2092,323 @@ export default function SupplyChainPage() {
                   setActiveTab("history")
                 }
               />
+            )}
+
+            {activeTab === "requisitions" && (
+              <section className="rounded-xl bg-white shadow-sm">
+                <div className="flex flex-col gap-4 border-b p-5 lg:flex-row lg:items-center lg:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900">
+                      Purchase Requisitions
+                    </h2>
+
+                    <p className="text-sm text-gray-500">
+                      Create, submit and approve departmental
+                      procurement requests.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      value={requisitionSearch}
+                      onChange={(event) =>
+                        setRequisitionSearch(
+                          event.target.value
+                        )
+                      }
+                      placeholder="Search requisitions..."
+                      className="rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    />
+
+                    <button
+                      onClick={() => {
+                        setRequisitionForm({
+                          requisition_no: "",
+                          department: "",
+                          priority: "normal",
+                          justification: "",
+                        });
+
+                        setRequisitionItems([
+                          {
+                            item: "",
+                            quantity_requested: "1",
+                            notes: "",
+                          },
+                        ]);
+
+                        setShowRequisitionForm(true);
+                      }}
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                    >
+                      + New Requisition
+                    </button>
+                  </div>
+                </div>
+
+                {requisitions.filter((requisition) => {
+                  const search = requisitionSearch
+                    .trim()
+                    .toLowerCase();
+
+                  if (!search) {
+                    return true;
+                  }
+
+                  return (
+                    requisition.requisition_no
+                      .toLowerCase()
+                      .includes(search) ||
+                    (
+                      requisition.department_name ?? ""
+                    )
+                      .toLowerCase()
+                      .includes(search) ||
+                    (
+                      requisition.requested_by_name ?? ""
+                    )
+                      .toLowerCase()
+                      .includes(search) ||
+                    requisition.status
+                      .toLowerCase()
+                      .includes(search)
+                  );
+                }).length === 0 ? (
+                  <div className="p-10 text-center text-gray-500">
+                    No purchase requisitions found.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[1100px]">
+                      <thead className="bg-gray-50">
+                        <tr className="border-b text-left text-sm text-gray-600">
+                          <th className="px-5 py-3">
+                            Requisition
+                          </th>
+                          <th className="px-5 py-3">
+                            Department
+                          </th>
+                          <th className="px-5 py-3">
+                            Requested By
+                          </th>
+                          <th className="px-5 py-3">
+                            Priority
+                          </th>
+                          <th className="px-5 py-3">
+                            Items
+                          </th>
+                          <th className="px-5 py-3">
+                            Date
+                          </th>
+                          <th className="px-5 py-3">
+                            Status
+                          </th>
+                          <th className="px-5 py-3 text-right">
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {requisitions
+                          .filter((requisition) => {
+                            const search =
+                              requisitionSearch
+                                .trim()
+                                .toLowerCase();
+
+                            if (!search) {
+                              return true;
+                            }
+
+                            return (
+                              requisition.requisition_no
+                                .toLowerCase()
+                                .includes(search) ||
+                              (
+                                requisition.department_name ??
+                                ""
+                              )
+                                .toLowerCase()
+                                .includes(search) ||
+                              (
+                                requisition.requested_by_name ??
+                                ""
+                              )
+                                .toLowerCase()
+                                .includes(search) ||
+                              requisition.status
+                                .toLowerCase()
+                                .includes(search)
+                            );
+                          })
+                          .map((requisition) => (
+                            <tr
+                              key={requisition.id}
+                              className="border-b last:border-b-0"
+                            >
+                              <td className="px-5 py-4">
+                                <div className="font-semibold text-gray-900">
+                                  {requisition.requisition_no}
+                                </div>
+
+                                {requisition.justification && (
+                                  <div className="mt-1 max-w-[280px] truncate text-xs text-gray-500">
+                                    {requisition.justification}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-5 py-4 text-sm text-gray-700">
+                                {requisition.department_name ??
+                                  `Department #${requisition.department}`}
+                              </td>
+
+                              <td className="px-5 py-4 text-sm text-gray-700">
+                                {requisition.requested_by_name ??
+                                  "---"}
+                              </td>
+
+                              <td className="px-5 py-4">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                    requisition.priority ===
+                                    "urgent"
+                                      ? "bg-red-100 text-red-800"
+                                      : requisition.priority ===
+                                          "high"
+                                        ? "bg-orange-100 text-orange-800"
+                                        : requisition.priority ===
+                                            "low"
+                                          ? "bg-gray-100 text-gray-700"
+                                          : "bg-blue-100 text-blue-800"
+                                  }`}
+                                >
+                                  {requisition.priority
+                                    .charAt(0)
+                                    .toUpperCase() +
+                                    requisition.priority.slice(
+                                      1
+                                    )}
+                                </span>
+                              </td>
+
+                              <td className="px-5 py-4 text-sm text-gray-700">
+                                {requisition.items.length}
+                              </td>
+
+                              <td className="px-5 py-4 text-sm text-gray-700">
+                                {new Date(
+                                  requisition.requested_date
+                                ).toLocaleDateString()}
+                              </td>
+
+                              <td className="px-5 py-4">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                    requisition.status ===
+                                    "approved"
+                                      ? "bg-green-100 text-green-800"
+                                      : requisition.status ===
+                                          "rejected"
+                                        ? "bg-red-100 text-red-800"
+                                        : requisition.status ===
+                                            "submitted"
+                                          ? "bg-yellow-100 text-yellow-800"
+                                          : "bg-gray-100 text-gray-700"
+                                  }`}
+                                >
+                                  {requisition.status
+                                    .replace("_", " ")
+                                    .replace(
+                                      /^\w/,
+                                      (letter) =>
+                                        letter.toUpperCase()
+                                    )}
+                                </span>
+                              </td>
+
+                              <td className="px-5 py-4">
+                                <div className="flex justify-end gap-2">
+                                  {requisition.status ===
+                                    "draft" && (
+                                    <button
+                                      onClick={() =>
+                                        void submitPurchaseRequisition(
+                                          requisition.id
+                                        )
+                                      }
+                                      disabled={saving}
+                                      className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                                    >
+                                      Submit
+                                    </button>
+                                  )}
+
+                                  {requisition.status ===
+                                    "submitted" && (
+                                    <>
+                                      <button
+                                        onClick={() =>
+                                          void approvePurchaseRequisition(
+                                            requisition
+                                          )
+                                        }
+                                        disabled={saving}
+                                        className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                                      >
+                                        Approve
+                                      </button>
+
+                                      <button
+                                        onClick={() =>
+                                          void rejectPurchaseRequisition(
+                                            requisition.id
+                                          )
+                                        }
+                                        disabled={saving}
+                                        className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                      >
+                                        Reject
+                                      </button>
+                                    </>
+                                  )}
+
+                                  {requisition.status === "approved" && (
+                                    <button
+                                      onClick={() =>
+                                        openConvertPOForm(requisition)
+                                      }
+                                      disabled={saving}
+                                      className="rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50"
+                                    >
+                                      Convert to PO
+                                    </button>
+                                  )}
+
+                                  {requisition.status === "converted" && (
+                                    <span className="text-xs font-medium text-green-600">
+                                      Converted to PO
+                                    </span>
+                                  )}
+
+                                  {requisition.status !== "draft" &&
+                                    requisition.status !== "submitted" &&
+                                    requisition.status !== "approved" &&
+                                    requisition.status !== "converted" && (
+                                      <span className="text-xs text-gray-400">
+                                        No actions
+                                      </span>
+                                    )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
             )}
 
             {activeTab === "inventory" && (
@@ -1221,6 +2574,168 @@ export default function SupplyChainPage() {
               </section>
             )}
 
+            {activeTab === "pricing" && (
+              <section className="rounded-xl bg-white shadow-sm">
+                <div className="flex flex-col gap-4 border-b p-5 lg:flex-row lg:items-center lg:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900">
+                      Selling Price Management
+                    </h2>
+
+                    <p className="text-sm text-gray-500">
+                      Manage dispensing and selling prices by store location.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openCreatePricing}
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Add Selling Price
+                  </button>
+                </div>
+
+                <div className="border-b p-5">
+                  <input
+                    type="text"
+                    value={pricingSearch}
+                    onChange={(event) =>
+                      setPricingSearch(event.target.value)
+                    }
+                    placeholder="Search item or store location..."
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="min-w-full text-left text-sm">
+                    <thead className="border-b bg-gray-50">
+                      <tr>
+                        <th className="px-5 py-3 font-semibold text-gray-700">
+                          Item
+                        </th>
+                        <th className="px-5 py-3 font-semibold text-gray-700">
+                          Store
+                        </th>
+                        <th className="px-5 py-3 font-semibold text-gray-700">
+                          Selling Price
+                        </th>
+                        <th className="px-5 py-3 font-semibold text-gray-700">
+                          Status
+                        </th>
+                        <th className="px-5 py-3 font-semibold text-gray-700">
+                          Effective To
+                        </th>
+                        <th className="px-5 py-3 text-right font-semibold text-gray-700">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody className="divide-y">
+                      {filteredPrices.map((price) => (
+                        <tr
+                          key={price.id}
+                          className="hover:bg-gray-50"
+                        >
+                          <td className="px-5 py-4">
+                            <div className="font-medium text-gray-900">
+                              {price.item_name ?? "�"}
+                            </div>
+
+                            <div className="text-xs text-gray-500">
+                              Unit: {price.item_unit ?? "�"}
+                            </div>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <div className="font-medium text-gray-900">
+                              {price.location_name ?? "�"}
+                            </div>
+
+                            <div className="text-xs text-gray-500">
+                              {price.location_code ?? ""}
+                            </div>
+                          </td>
+
+                          <td className="px-5 py-4 font-semibold text-gray-900">
+                            KES{" "}
+                            {Number(price.selling_price).toLocaleString(
+                              "en-KE",
+                              {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              }
+                            )}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <span
+                              className={
+                                price.is_active
+                                  ? "rounded-full bg-green-100 px-2.5 py-1 text-xs font-medium text-green-700"
+                                  : "rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600"
+                              }
+                            >
+                              {price.is_active
+                                ? "Active"
+                                : "Inactive"}
+                            </span>
+                          </td>
+
+                          <td className="px-5 py-4 text-gray-600">
+                            {price.effective_to
+                              ? new Date(
+                                  price.effective_to
+                                ).toLocaleDateString("en-KE")
+                              : "No expiry"}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openEditPricing(price)
+                                }
+                                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100"
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void deletePricing(price)
+                                }
+                                disabled={saving}
+                                className="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+
+                      {filteredPrices.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-5 py-12 text-center text-gray-500"
+                          >
+                            {pricingSearch
+                              ? "No selling prices match your search."
+                              : "No selling prices have been configured yet."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
             {activeTab === "purchasing" && (
               <section className="rounded-xl bg-white shadow-sm">
                 <div className="flex flex-col gap-4 border-b p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -1307,7 +2822,7 @@ export default function SupplyChainPage() {
                             </td>
 
                             <td className="px-5 py-4">
-                              {order.supplier}
+                              {suppliers.find((supplier) => supplier.id === order.supplier)?.name ?? "---"}
                             </td>
 
                             <td className="px-5 py-4">
@@ -1341,11 +2856,11 @@ export default function SupplyChainPage() {
                                             poItem.item
                                           ) ||
                                             `Item #${poItem.item}`}
-                                          {" — "}
+                                          {" --- "}
                                           {
                                             poItem.quantity
                                           }{" "}
-                                          × KES{" "}
+                                          -- KES{" "}
                                           {Number(
                                             poItem.unit_price
                                           ).toLocaleString(
@@ -1454,6 +2969,59 @@ export default function SupplyChainPage() {
                       onSubmit={receiveStock}
                       className="space-y-5"
                     >
+                      <FormField label="Purchase Order">
+                        <select
+                          value={receiptForm.purchase_order}
+                          onChange={(event) =>
+                            setReceiptForm((current) => ({
+                              ...current,
+                              purchase_order: event.target.value,
+                              item: "",
+                            }))
+                          }
+                          className="input"
+                        >
+                          <option value="">Select purchase order</option>
+                          {purchaseOrders
+                            .filter(
+                              (order) =>
+                                order.status === "approved" ||
+                                order.status === "received"
+                            )
+                            .map((order) => (
+                              <option
+                                key={order.id}
+                                value={order.id}
+                              >
+                                {order.order_no}
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
+                      <FormField label="Store Location">
+                        <select
+                          value={receiptForm.location}
+                          onChange={(event) =>
+                            setReceiptForm((current) => ({
+                              ...current,
+                              location: event.target.value,
+                            }))
+                          }
+                          className="input"
+                        >
+                          <option value="">Select store location</option>
+                          {locations
+                            .filter((location) => location.is_active)
+                            .map((location) => (
+                              <option
+                                key={location.id}
+                                value={location.id}
+                              >
+                                {location.name} ({location.code})
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
                       <FormField label="Inventory Item">
                         <select
                           value={receiptForm.item}
@@ -1482,6 +3050,58 @@ export default function SupplyChainPage() {
                           ))}
                         </select>
                       </FormField>
+
+                      <FormField label="Batch / Lot Number">
+                        <input
+                          type="text"
+                          value={receiptForm.batch_number}
+                          onChange={(event) =>
+                            setReceiptForm((current) => ({
+                              ...current,
+                              batch_number: event.target.value,
+                            }))
+                          }
+                          placeholder="e.g. BATCH-2026-001"
+                          className="input"
+                        />
+                      </FormField>
+
+                      <FormField label="Expiry Date">
+                        <input
+                          type="date"
+                          value={receiptForm.expiry_date}
+                          onChange={(event) =>
+                            setReceiptForm((current) => ({
+                              ...current,
+                              expiry_date: event.target.value,
+                            }))
+                          }
+                          className="input"
+                        />
+                    </FormField>
+
+                    <div>
+                      <label className="mb-2 block text-sm font-medium text-slate-700">
+                        Buying Price / Actual Unit Cost (KES)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={receiptForm.unit_cost}
+                        onChange={(event) =>
+                          setReceiptForm((current) => ({
+                            ...current,
+                            unit_cost: event.target.value,
+                          }))
+                        }
+                        placeholder="Enter actual buying price"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                      />
+                      <p className="mt-1 text-xs text-slate-500">
+                        Leave blank to use the purchase order unit price.
+                      </p>
+                    </div>
 
                       <FormField label="Quantity Received">
                         <input
@@ -1595,7 +3215,30 @@ export default function SupplyChainPage() {
                           className="input"
                         />
                       </FormField>
-
+                      <FormField label="Store Location">
+                        <select
+                          value={issueForm.location}
+                          onChange={(event) =>
+                            setIssueForm((current) => ({
+                              ...current,
+                              location: event.target.value,
+                            }))
+                          }
+                          className="input"
+                        >
+                          <option value="">Select store location</option>
+                          {locations
+                            .filter((location) => location.is_active)
+                            .map((location) => (
+                              <option
+                                key={location.id}
+                                value={location.id}
+                              >
+                                {location.name} ({location.code})
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
                       <FormField label="Inventory Item">
                         <select
                           value={issueForm.item}
@@ -1624,7 +3267,7 @@ export default function SupplyChainPage() {
                                 key={item.id}
                                 value={item.id}
                               >
-                                {item.name} —
+                                {item.name} ---
                                 Available:{" "}
                                 {stockRecord?.stock ??
                                   0}{" "}
@@ -1730,6 +3373,416 @@ export default function SupplyChainPage() {
               </section>
             )}
 
+            {activeTab === "transferring" && (
+              <section className="space-y-6">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                  <div className="rounded-xl bg-white p-6 shadow-sm lg:col-span-2">
+                    <h2 className="text-xl font-bold text-gray-900">
+                      Transfer Stock
+                    </h2>
+
+                    <p className="mt-1 mb-6 text-sm text-gray-500">
+                      Transfer available stock from one store location
+                      to another. The selected batch must belong to the
+                      source location.
+                    </p>
+
+                    <form
+                      onSubmit={transferStock}
+                      className="space-y-5"
+                    >
+                      <FormField label="Transfer Number">
+                        <input
+                          value={transferForm.transfer_no}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              transfer_no: event.target.value,
+                            }))
+                          }
+                          placeholder="Leave blank to generate automatically"
+                          className="input"
+                        />
+                      </FormField>
+
+                      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                        <FormField label="Source Store">
+                          <select
+                            value={transferForm.source_location}
+                            onChange={(event) =>
+                              setTransferForm((current) => ({
+                                ...current,
+                                source_location: event.target.value,
+                                batch: "",
+                              }))
+                            }
+                            className="input"
+                          >
+                            <option value="">
+                              Select source store
+                            </option>
+
+                            {locations
+                              .filter(
+                                (location) => location.is_active
+                              )
+                              .map((location) => (
+                                <option
+                                  key={location.id}
+                                  value={location.id}
+                                >
+                                  {location.name} ({location.code})
+                                </option>
+                              ))}
+                          </select>
+                        </FormField>
+
+                        <FormField label="Destination Store">
+                          <select
+                            value={transferForm.destination_location}
+                            onChange={(event) =>
+                              setTransferForm((current) => ({
+                                ...current,
+                                destination_location:
+                                  event.target.value,
+                              }))
+                            }
+                            className="input"
+                          >
+                            <option value="">
+                              Select destination store
+                            </option>
+
+                            {locations
+                              .filter(
+                                (location) => location.is_active
+                              )
+                              .map((location) => (
+                                <option
+                                  key={location.id}
+                                  value={location.id}
+                                >
+                                  {location.name} ({location.code})
+                                </option>
+                              ))}
+                          </select>
+                        </FormField>
+                      </div>
+
+                      <FormField label="Inventory Item">
+                        <select
+                          value={transferForm.item}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              item: event.target.value,
+                              batch: "",
+                            }))
+                          }
+                          className="input"
+                        >
+                          <option value="">
+                            Select inventory item
+                          </option>
+
+                          {items.map((item) => (
+                            <option
+                              key={item.id}
+                              value={item.id}
+                            >
+                              {item.name}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+
+                      <FormField label="Available Batch">
+                        <select
+                          value={transferForm.batch}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              batch: event.target.value,
+                            }))
+                          }
+                          className="input"
+                          disabled={
+                            !transferForm.source_location ||
+                            !transferForm.item
+                          }
+                        >
+                          <option value="">
+                            {!transferForm.source_location
+                              ? "Select source store first"
+                              : !transferForm.item
+                                ? "Select item first"
+                                : "Select available batch"}
+                          </option>
+
+                          {stockValuation
+                            .filter((batch) => {
+                              const selectedItem =
+                                getItemById(
+                                  Number(transferForm.item)
+                                );
+
+                              const selectedLocation =
+                                locations.find(
+                                  (location) =>
+                                    location.id ===
+                                    Number(
+                                      transferForm.source_location
+                                    )
+                                );
+
+                              return (
+                                batch.item ===
+                                  selectedItem?.name &&
+                                batch.location ===
+                                  selectedLocation?.name &&
+                                Number(
+                                  batch.quantity_available
+                                ) > 0
+                              );
+                            })
+                            .map((batch) => (
+                              <option
+                                key={batch.batch_id}
+                                value={batch.batch_id}
+                              >
+                                {batch.batch_number} - Available:{" "}
+                                {batch.quantity_available}
+                                {batch.expiry_date
+                                  ? ` - Exp: ${batch.expiry_date}`
+                                  : ""}
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
+
+                      {transferForm.batch && (
+                        <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                          {(() => {
+                            const selectedBatch =
+                              stockValuation.find(
+                                (batch) =>
+                                  Number(batch.batch_id) ===
+                                  Number(
+                                    transferForm.batch
+                                  )
+                              );
+
+                            return (
+                              <>
+                                <strong>
+                                  Available batch stock:
+                                </strong>{" "}
+                                {selectedBatch
+                                  ?.quantity_available ?? 0}{" "}
+                                {getItemUnit(
+                                  Number(
+                                    transferForm.item
+                                  )
+                                )}
+                                {selectedBatch?.unit_cost !=
+                                  null && (
+                                  <>
+                                    {" "}
+                                    - Unit cost:{" "}
+                                    {selectedBatch.unit_cost}
+                                  </>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+
+                      <FormField label="Quantity">
+                        <input
+                          type="number"
+                          min="1"
+                          value={transferForm.quantity}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              quantity: event.target.value,
+                            }))
+                          }
+                          className="input"
+                        />
+                      </FormField>
+
+                      <FormField label="Status">
+                        <select
+                          value={transferForm.status}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              status: event.target.value,
+                            }))
+                          }
+                          className="input"
+                        >
+                          <option value="completed">
+                            Completed
+                          </option>
+                          <option value="cancelled">
+                            Cancelled
+                          </option>
+                        </select>
+                      </FormField>
+
+                      <FormField label="Notes">
+                        <textarea
+                          value={transferForm.notes}
+                          onChange={(event) =>
+                            setTransferForm((current) => ({
+                              ...current,
+                              notes: event.target.value,
+                            }))
+                          }
+                          placeholder="Optional transfer notes"
+                          rows={3}
+                          className="input"
+                        />
+                      </FormField>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          saving ||
+                          items.length === 0 ||
+                          locations.length === 0
+                        }
+                        className="rounded-lg bg-gray-900 px-5 py-2.5 font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
+                      >
+                        {saving
+                          ? "Transferring..."
+                          : "Transfer Stock"}
+                      </button>
+                    </form>
+                  </div>
+
+                  <StockSidePanel
+                    title="Available Stock by Batch"
+                    stock={stock}
+                  />
+                </div>
+
+                <section className="rounded-xl bg-white shadow-sm">
+                  <div className="border-b p-5">
+                    <h2 className="text-xl font-bold text-gray-900">
+                      Transfer History
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Completed and cancelled stock transfers
+                      for the authenticated facility.
+                    </p>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                        <tr>
+                          <th className="px-5 py-3">
+                            Transfer
+                          </th>
+                          <th className="px-5 py-3">
+                            Source
+                          </th>
+                          <th className="px-5 py-3">
+                            Destination
+                          </th>
+                          <th className="px-5 py-3">
+                            Items
+                          </th>
+                          <th className="px-5 py-3">
+                            Status
+                          </th>
+                          <th className="px-5 py-3">
+                            Date
+                          </th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y">
+                        {transfers.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="px-5 py-8 text-center text-gray-500"
+                            >
+                              No stock transfers recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          transfers.map((transfer) => {
+                            const source =
+                              locations.find(
+                                (location) =>
+                                  location.id ===
+                                  transfer.source_location
+                              );
+
+                            const destination =
+                              locations.find(
+                                (location) =>
+                                  location.id ===
+                                  transfer.destination_location
+                              );
+
+                            return (
+                              <tr key={transfer.id}>
+                                <td className="px-5 py-4 font-medium text-gray-900">
+                                  {transfer.transfer_no}
+                                </td>
+
+                                <td className="px-5 py-4 text-gray-700">
+                                  {source?.name ||
+                                    `Location #${transfer.source_location}`}
+                                </td>
+
+                                <td className="px-5 py-4 text-gray-700">
+                                  {destination?.name ||
+                                    `Location #${transfer.destination_location}`}
+                                </td>
+
+                                <td className="px-5 py-4 text-gray-700">
+                                  {transfer.items
+                                    ?.map(
+                                      (item: any) =>
+                                        `${item.item_name || getItemName(item.item)} x ${item.quantity}`
+                                    )
+                                    .join(", ") ||
+                                    "No items"}
+                                </td>
+
+                                <td className="px-5 py-4">
+                                  <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">
+                                    {formatStatus(
+                                      transfer.status
+                                    )}
+                                  </span>
+                                </td>
+
+                                <td className="px-5 py-4 text-gray-500">
+                                  {transfer.transfer_date
+                                    ? new Date(
+                                        transfer.transfer_date
+                                      ).toLocaleString()
+                                    : "-"}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </section>
+            )}
             {activeTab === "history" && (
               <section className="space-y-6">
                 <div className="rounded-xl bg-white shadow-sm">
@@ -1996,6 +4049,34 @@ export default function SupplyChainPage() {
               />
             </FormField>
 
+            <FormField label="Manufacturer Code">
+              <input
+                value={inventoryForm.manufacturer_code}
+                onChange={(event) =>
+                  setInventoryForm((current) => ({
+                    ...current,
+                    manufacturer_code: event.target.value,
+                  }))
+                }
+                placeholder="e.g. 10501173600"
+                className="input"
+              />
+            </FormField>
+
+            <FormField label="Pack Size">
+              <input
+                value={inventoryForm.pack_size}
+                onChange={(event) =>
+                  setInventoryForm((current) => ({
+                    ...current,
+                    pack_size: event.target.value,
+                  }))
+                }
+                placeholder="e.g. 20 L or 1 L ? 4"
+                className="input"
+              />
+            </FormField>
+
             <FormField label="Reorder Level">
               <input
                 type="number"
@@ -2044,6 +4125,373 @@ export default function SupplyChainPage() {
         </Modal>
       )}
 
+      {showPricingForm && (
+        <Modal
+          title={
+            editingPrice
+              ? "Edit Selling Price"
+              : "Add Selling Price"
+          }
+          onClose={() => {
+            if (!saving) {
+              setShowPricingForm(false);
+              setEditingPrice(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={savePricing}
+            className="space-y-5"
+          >
+            <FormField label="Inventory Item">
+              <select
+                value={pricingForm.item}
+                onChange={(event) =>
+                  setPricingForm(
+                    (current) => ({
+                      ...current,
+                      item: event.target.value,
+                    })
+                  )
+                }
+                className="input"
+              >
+                <option value="">
+                  Select inventory item
+                </option>
+
+                {items.map((item) => (
+                  <option
+                    key={item.id}
+                    value={item.id}
+                  >
+                    {item.name} ({item.unit})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+
+            <FormField label="Store Location">
+              <select
+                value={pricingForm.location}
+                onChange={(event) =>
+                  setPricingForm(
+                    (current) => ({
+                      ...current,
+                      location: event.target.value,
+                    })
+                  )
+                }
+                className="input"
+              >
+                <option value="">
+                  Select store location
+                </option>
+
+                {locations
+                  .filter(
+                    (location) =>
+                      location.is_active
+                  )
+                  .map((location) => (
+                    <option
+                      key={location.id}
+                      value={location.id}
+                    >
+                      {location.name} ({location.code})
+                    </option>
+                  ))}
+              </select>
+            </FormField>
+
+            <FormField label="Selling Price (KES)">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={pricingForm.selling_price}
+                onChange={(event) =>
+                  setPricingForm(
+                    (current) => ({
+                      ...current,
+                      selling_price:
+                        event.target.value,
+                    })
+                  )
+                }
+                placeholder="e.g. 50.00"
+                className="input"
+              />
+            </FormField>
+
+            <FormField label="Effective To">
+              <input
+                type="date"
+                value={pricingForm.effective_to}
+                onChange={(event) =>
+                  setPricingForm(
+                    (current) => ({
+                      ...current,
+                      effective_to:
+                        event.target.value,
+                    })
+                  )
+                }
+                className="input"
+              />
+
+              <p className="mt-1 text-xs text-gray-500">
+                Leave blank if this price has no
+                planned expiry date.
+              </p>
+            </FormField>
+
+            <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3">
+              <input
+                type="checkbox"
+                checked={pricingForm.is_active}
+                onChange={(event) =>
+                  setPricingForm(
+                    (current) => ({
+                      ...current,
+                      is_active:
+                        event.target.checked,
+                    })
+                  )
+                }
+                className="h-4 w-4"
+              />
+
+              <span className="text-sm font-medium text-gray-700">
+                Price is active
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPricingForm(false);
+                  setEditingPrice(null);
+                }}
+                disabled={saving}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {saving
+                  ? "Saving..."
+                  : editingPrice
+                    ? "Save Changes"
+                    : "Create Price"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showConvertPOForm &&
+        convertingRequisition && (
+          <Modal
+            title={`Convert ${convertingRequisition.requisition_no} to Purchase Order`}
+            wide
+            onClose={() => {
+              if (!saving) {
+                setShowConvertPOForm(false);
+                setConvertingRequisition(null);
+              }
+            }}
+          >
+            <form
+              onSubmit={convertRequisitionToPO}
+              className="space-y-5"
+            >
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <p className="text-sm text-blue-900">
+                  This will create a draft purchase order
+                  using the approved requisition quantities.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField label="Order Number">
+                  <input
+                    value={convertPOForm.order_no}
+                    onChange={(event) =>
+                      setConvertPOForm(
+                        (current) => ({
+                          ...current,
+                          order_no:
+                            event.target.value,
+                        })
+                      )
+                    }
+                    className="input"
+                    placeholder="e.g. PO-2026-001"
+                  />
+                </FormField>
+
+                <FormField label="Supplier">
+                  <select
+                    value={convertPOForm.supplier}
+                    onChange={(event) =>
+                      setConvertPOForm(
+                        (current) => ({
+                          ...current,
+                          supplier:
+                            event.target.value,
+                        })
+                      )
+                    }
+                    className="input"
+                    disabled={suppliers.length === 0}
+                  >
+                    <option value="">
+                      {suppliers.length === 0
+                        ? "No suppliers configured"
+                        : "Select supplier"}
+                    </option>
+
+                    {suppliers
+                      .filter(
+                        (supplier) =>
+                          supplier.is_active
+                      )
+                      .map((supplier) => (
+                        <option
+                          key={supplier.id}
+                          value={supplier.id}
+                        >
+                          {supplier.name} (
+                          {supplier.supplier_code})
+                        </option>
+                      ))}
+                  </select>
+                </FormField>
+              </div>
+
+              <div>
+                <div className="mb-3">
+                  <h3 className="font-semibold text-gray-900">
+                    Approved Requisition Items
+                  </h3>
+
+                  <p className="text-xs text-gray-500">
+                    Quantities come from the approved
+                    requisition. Enter the purchase price
+                    for each item.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  {convertPOItems.map(
+                    (item, index) => (
+                      <div
+                        key={item.requisition_item}
+                        className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 p-3 md:grid-cols-[2fr_1fr_1fr]"
+                      >
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {item.item_name}
+                          </p>
+
+                          <p className="text-xs text-gray-500">
+                            Approved requisition item #
+                            {item.requisition_item}
+                          </p>
+                        </div>
+
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(event) =>
+                            setConvertPOItems(
+                              (current) =>
+                                current.map(
+                                  (currentItem, currentIndex) =>
+                                    currentIndex === index
+                                      ? {
+                                          ...currentItem,
+                                          quantity:
+                                            event.target.value,
+                                        }
+                                      : currentItem
+                                )
+                            )
+                          }
+                          className="input"
+                          placeholder="Quantity"
+                        />
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.unit_price}
+                          onChange={(event) =>
+                            setConvertPOItems(
+                              (current) =>
+                                current.map(
+                                  (currentItem, currentIndex) =>
+                                    currentIndex === index
+                                      ? {
+                                          ...currentItem,
+                                          unit_price:
+                                            event.target.value,
+                                        }
+                                      : currentItem
+                                )
+                            )
+                          }
+                          className="input"
+                          placeholder="Unit price"
+                        />
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 border-t pt-5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowConvertPOForm(false)
+                  }
+                  disabled={saving}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    saving ||
+                    convertPOItems.length === 0 ||
+                    suppliers.filter(
+                      (supplier) =>
+                        supplier.is_active
+                    ).length === 0
+                  }
+                  className="rounded-lg bg-purple-600 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-700 disabled:opacity-50"
+                >
+                  {saving
+                    ? "Converting..."
+                    : "Convert to Purchase Order"}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+
       {showPOForm && (
         <Modal
           title="Create Purchase Order"
@@ -2077,20 +4525,33 @@ export default function SupplyChainPage() {
               </FormField>
 
               <FormField label="Supplier">
-                <input
+                <select
                   value={poForm.supplier}
                   onChange={(event) =>
-                    setPoForm(
-                      (current) => ({
-                        ...current,
-                        supplier:
-                          event.target.value,
-                      })
-                    )
+                    setPoForm((current) => ({
+                      ...current,
+                      supplier: event.target.value,
+                    }))
                   }
-                  placeholder="Supplier name"
                   className="input"
-                />
+                  disabled={suppliers.length === 0}
+                >
+                  <option value="">
+                    {suppliers.length === 0
+                      ? "No suppliers configured"
+                      : "Select supplier"}
+                  </option>
+                  {suppliers
+                    .filter((supplier) => supplier.is_active)
+                    .map((supplier) => (
+                      <option
+                        key={supplier.id}
+                        value={supplier.id}
+                      >
+                        {supplier.name} ({supplier.supplier_code})
+                      </option>
+                    ))}
+                </select>
               </FormField>
             </div>
 
@@ -2259,6 +4720,344 @@ export default function SupplyChainPage() {
           </form>
         </Modal>
       )}
+
+      {showRequisitionForm && (
+        <Modal
+          title="Create Purchase Requisition"
+          wide
+          onClose={() => {
+            if (!saving) {
+              setShowRequisitionForm(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={savePurchaseRequisition}
+            className="space-y-6"
+          >
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-gray-700">
+                  Requisition Number
+                </label>
+
+                <input
+                  value={requisitionForm.requisition_no}
+                  onChange={(event) =>
+                    setRequisitionForm((current) => ({
+                      ...current,
+                      requisition_no:
+                        event.target.value,
+                    }))
+                  }
+                  placeholder="e.g. REQ-2026-001"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-gray-700">
+                  Department
+                </label>
+
+                <select
+                  value={requisitionForm.department}
+                  onChange={(event) =>
+                    setRequisitionForm((current) => ({
+                      ...current,
+                      department:
+                        event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                >
+                  <option value="">
+                    Select department
+                  </option>
+
+                  {departments.map((department) => (
+                    <option
+                      key={department.id}
+                      value={department.id}
+                    >
+                      {department.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-gray-700">
+                  Priority
+                </label>
+
+                <select
+                  value={requisitionForm.priority}
+                  onChange={(event) =>
+                    setRequisitionForm((current) => ({
+                      ...current,
+                      priority:
+                        event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                >
+                  <option value="low">
+                    Low
+                  </option>
+                  <option value="normal">
+                    Normal
+                  </option>
+                  <option value="high">
+                    High
+                  </option>
+                  <option value="urgent">
+                    Urgent
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-gray-700">
+                  Requested By
+                </label>
+
+                <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                  Current authenticated user
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-semibold text-gray-700">
+                Justification
+              </label>
+
+              <textarea
+                value={requisitionForm.justification}
+                onChange={(event) =>
+                  setRequisitionForm((current) => ({
+                    ...current,
+                    justification:
+                      event.target.value,
+                  }))
+                }
+                rows={3}
+                placeholder="Explain why these items are required."
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="font-semibold text-gray-900">
+                    Requested Items
+                  </h3>
+
+                  <p className="text-xs text-gray-500">
+                    Add each inventory item once with the
+                    required quantity.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRequisitionItems((current) => [
+                      ...current,
+                      {
+                        item: "",
+                        quantity_requested: "1",
+                        notes: "",
+                      },
+                    ])
+                  }
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  + Add Item
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {requisitionItems.map(
+                  (entry, index) => (
+                    <div
+                      key={index}
+                      className="rounded-lg border border-gray-200 bg-gray-50 p-4"
+                    >
+                      <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_140px_minmax(0,2fr)_auto] md:items-end">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-gray-600">
+                            Inventory Item
+                          </label>
+
+                          <select
+                            value={entry.item}
+                            onChange={(event) =>
+                              setRequisitionItems(
+                                (current) =>
+                                  current.map(
+                                    (
+                                      currentEntry,
+                                      currentIndex
+                                    ) =>
+                                      currentIndex ===
+                                      index
+                                        ? {
+                                            ...currentEntry,
+                                            item: event
+                                              .target
+                                              .value,
+                                          }
+                                        : currentEntry
+                                  )
+                              )
+                            }
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                          >
+                            <option value="">
+                              Select inventory item
+                            </option>
+
+                            {items.map((inventoryItem) => (
+                              <option
+                                key={inventoryItem.id}
+                                value={inventoryItem.id}
+                              >
+                                {inventoryItem.name}{" "}
+                                {inventoryItem.unit
+                                  ? `(${inventoryItem.unit})`
+                                  : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-gray-600">
+                            Quantity
+                          </label>
+
+                          <input
+                            type="number"
+                            min="1"
+                            value={
+                              entry.quantity_requested
+                            }
+                            onChange={(event) =>
+                              setRequisitionItems(
+                                (current) =>
+                                  current.map(
+                                    (
+                                      currentEntry,
+                                      currentIndex
+                                    ) =>
+                                      currentIndex ===
+                                      index
+                                        ? {
+                                            ...currentEntry,
+                                            quantity_requested:
+                                              event
+                                                .target
+                                                .value,
+                                          }
+                                        : currentEntry
+                                  )
+                              )
+                            }
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-gray-600">
+                            Notes
+                          </label>
+
+                          <input
+                            value={entry.notes}
+                            onChange={(event) =>
+                              setRequisitionItems(
+                                (current) =>
+                                  current.map(
+                                    (
+                                      currentEntry,
+                                      currentIndex
+                                    ) =>
+                                      currentIndex ===
+                                      index
+                                        ? {
+                                            ...currentEntry,
+                                            notes: event
+                                              .target
+                                              .value,
+                                          }
+                                        : currentEntry
+                                  )
+                              )
+                            }
+                            placeholder="Optional"
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRequisitionItems(
+                              (current) =>
+                                current.length === 1
+                                  ? current
+                                  : current.filter(
+                                      (
+                                        _,
+                                        currentIndex
+                                      ) =>
+                                        currentIndex !==
+                                        index
+                                    )
+                            )
+                          }
+                          disabled={
+                            requisitionItems.length === 1
+                          }
+                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 border-t pt-4">
+              <button
+                type="button"
+                onClick={() =>
+                  setShowRequisitionForm(false)
+                }
+                disabled={saving}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {saving
+                  ? "Saving..."
+                  : "Create Requisition"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -2270,6 +5069,7 @@ export default function SupplyChainPage() {
 function Dashboard({
   stock,
   purchaseOrders,
+  suppliers,
   lowStockCount,
   receipts,
   issues,
@@ -2283,6 +5083,7 @@ function Dashboard({
 }: {
   stock: StockItem[];
   purchaseOrders: PurchaseOrder[];
+  suppliers: Supplier[];
   lowStockCount: number;
   receipts: StockReceipt[];
   issues: StockIssue[];
@@ -2411,7 +5212,9 @@ function Dashboard({
                     </p>
 
                     <p className="text-sm text-gray-500">
-                      {order.supplier}
+                      {suppliers.find(
+                        (s: Supplier) => s.id === order.supplier
+                      )?.name ?? "---"}
                     </p>
 
                     <p className="text-xs text-gray-400">
@@ -2419,7 +5222,7 @@ function Dashboard({
                         (order.ordered_by
                           ? `User #${order.ordered_by}`
                           : "-")}{" "}
-                      ·{" "}
+                      --{" "}
                       {formatDateTime(
                         order.order_date
                       )}
@@ -2454,7 +5257,7 @@ function Dashboard({
                 receipt.items
                   ?.map(
                     (item) =>
-                      `${getItemName(item.item) || `Item #${item.item}`} × ${item.quantity_received}`
+                      `${getItemName(item.item) || `Item #${item.item}`} -- ${item.quantity_received}`
                   )
                   .join(", ") ||
                 "No items",
@@ -2480,7 +5283,7 @@ function Dashboard({
                 issue.items
                   ?.map(
                     (item) =>
-                      `${getItemName(item.item) || `Item #${item.item}`} × ${item.quantity_issued}`
+                      `${getItemName(item.item) || `Item #${item.item}`} -- ${item.quantity_issued}`
                   )
                   .join(", ") ||
                 "No items",
@@ -2507,7 +5310,7 @@ function Dashboard({
                 getItemName(entry.item) ||
                 `Item #${entry.item}`,
               secondary:
-                `${formatStatus(entry.transaction_type)} · ${
+                `${formatStatus(entry.transaction_type)} -- ${
                   entry.quantity > 0 ? "+" : ""
                 }${entry.quantity}`,
               actor:
@@ -2817,7 +5620,7 @@ function RecentActivityCard({
             </div>
 
             <div className="mt-2 text-xs text-gray-400">
-              {item.actor} ·{" "}
+              {item.actor} --{" "}
               {formatDateTime(item.date)}
             </div>
           </div>
@@ -3131,7 +5934,7 @@ function Modal({
             onClick={onClose}
             className="rounded-lg px-3 py-1 text-xl text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
-            ×
+            --
           </button>
         </div>
 

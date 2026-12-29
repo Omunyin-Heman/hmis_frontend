@@ -61,7 +61,7 @@ export default function PatientTabs({ patient }: PatientTabsProps) {
       <div className="p-6">
         {active === "overview" && <OverviewTab patient={patient} />}
 
-        {active === "vitals" && <VitalsTab />}
+        {active === "vitals" && <VitalsTab patientId={patient.id} />}
 
         {active === "notes" && <ClinicalNotesTab />}
 

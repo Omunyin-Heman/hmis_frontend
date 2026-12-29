@@ -11,10 +11,11 @@ import {
     Droplets,
     Weight,
     Ruler,
-    Save,
     Loader2,
     AlertCircle,
-    CheckCircle2,
+    ClipboardList,
+    UserRound,
+    Clock,
 } from "lucide-react";
 
 interface Props {
@@ -35,6 +36,9 @@ interface Vitals {
     chief_complaint: string;
     allergies: string;
     nurse_notes: string;
+    recorded_by: string;
+    recorded_by_name: string;
+    recorded_at: string;
 }
 
 const EMPTY_VITALS: Vitals = {
@@ -47,34 +51,25 @@ const EMPTY_VITALS: Vitals = {
     weight: "",
     height: "",
     blood_sugar: "",
-    pain_score: "0",
+    pain_score: "",
     chief_complaint: "",
     allergies: "",
     nurse_notes: "",
+    recorded_by: "",
+    recorded_by_name: "",
+    recorded_at: "",
 };
 
-export default function VitalsPanel({
-    encounterId,
-}: Props) {
-    const [saving, setSaving] = useState(false);
-
+export default function VitalsPanel({ encounterId }: Props) {
     const [loading, setLoading] = useState(true);
-
-    const [vitals, setVitals] =
-        useState<Vitals>(EMPTY_VITALS);
-
-    const [error, setError] =
-        useState<string | null>(null);
-
-    const [success, setSuccess] =
-        useState<string | null>(null);
-
-    /* ==========================================================
-       LOAD EXISTING VITALS
-    ========================================================== */
+    const [vitals, setVitals] = useState<Vitals>(EMPTY_VITALS);
+    const [hasRecord, setHasRecord] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!encounterId) {
+            setLoading(false);
+            setError("A valid encounter ID is required.");
             return;
         }
 
@@ -87,49 +82,51 @@ export default function VitalsPanel({
 
                 const data = await fetchWithAuth(
                     `/clinical/vitals/${encounterId}/`
-                );
+                ) as Record<string, unknown> | null;
 
-                if (cancelled) {
-                    return;
-                }
+                if (cancelled) return;
 
-                if (!data) {
+                if (!data || data.message === "No vitals recorded") {
                     setVitals(EMPTY_VITALS);
+                    setHasRecord(false);
                     return;
                 }
 
-                setVitals((prev) => ({
-                    ...prev,
-                    ...data,
-                }));
+                const toText = (value: unknown) =>
+                    value === null || value === undefined ? "" : String(value);
+
+                setVitals({
+                    temperature: toText(data.temperature),
+                    pulse_rate: toText(data.pulse_rate),
+                    respiratory_rate: toText(data.respiratory_rate),
+                    systolic_bp: toText(data.systolic_bp),
+                    diastolic_bp: toText(data.diastolic_bp),
+                    spo2: toText(data.spo2),
+                    weight: toText(data.weight),
+                    height: toText(data.height),
+                    blood_sugar: toText(data.blood_sugar),
+                    pain_score: toText(data.pain_score),
+                    chief_complaint: toText(data.chief_complaint),
+                    allergies: toText(data.allergies),
+                    nurse_notes: toText(data.nurse_notes),
+                    recorded_by: toText(data.recorded_by),
+                    recorded_by_name: toText(data.recorded_by_name),
+                    recorded_at: toText(data.recorded_at),
+                });
+
+                setHasRecord(true);
             } catch (err) {
-                if (cancelled) {
-                    return;
-                }
-
-                console.error(
-                    "Failed to load vitals:",
-                    err
-                );
-
-                /*
-                 * A 404 can simply mean that this encounter
-                 * does not have vitals recorded yet.
-                 *
-                 * We therefore don't block the form.
-                 */
+                if (cancelled) return;
 
                 setVitals(EMPTY_VITALS);
-
+                setHasRecord(false);
                 setError(
                     err instanceof Error
                         ? err.message
-                        : "Unable to load existing vitals."
+                        : "Unable to load recorded observations."
                 );
             } finally {
-                if (!cancelled) {
-                    setLoading(false);
-                }
+                if (!cancelled) setLoading(false);
             }
         }
 
@@ -140,761 +137,317 @@ export default function VitalsPanel({
         };
     }, [encounterId]);
 
-    /* ==========================================================
-       BMI
-    ========================================================== */
-
     const bmi = useMemo(() => {
         const weight = Number(vitals.weight);
+        const heightMeters = Number(vitals.height) / 100;
 
-        const heightMeters =
-            Number(vitals.height) / 100;
-
-        if (
-            !weight ||
-            !heightMeters ||
-            weight <= 0 ||
-            heightMeters <= 0
-        ) {
+        if (!weight || !heightMeters || weight <= 0 || heightMeters <= 0) {
             return "";
         }
 
-        return (
-            weight /
-            (heightMeters * heightMeters)
-        ).toFixed(2);
-    }, [
-        vitals.weight,
-        vitals.height,
-    ]);
-
-    /* ==========================================================
-       BMI CLASSIFICATION
-    ========================================================== */
+        return (weight / (heightMeters * heightMeters)).toFixed(2);
+    }, [vitals.weight, vitals.height]);
 
     const bmiCategory = useMemo(() => {
-        if (!bmi) {
-            return "-";
-        }
+        if (!bmi) return "-";
 
         const value = Number(bmi);
 
-        if (value < 18.5) {
-            return "Underweight";
-        }
-
-        if (value < 25) {
-            return "Normal";
-        }
-
-        if (value < 30) {
-            return "Overweight";
-        }
-
+        if (value < 18.5) return "Underweight";
+        if (value < 25) return "Normal";
+        if (value < 30) return "Overweight";
         return "Obese";
     }, [bmi]);
 
-    /* ==========================================================
-       BLOOD PRESSURE
-    ========================================================== */
+    const bloodPressure = `${vitals.systolic_bp || "-"} / ${
+        vitals.diastolic_bp || "-"
+    }`;
 
-    const bloodPressure = useMemo(() => {
-        return `${vitals.systolic_bp || "-"} / ${
-            vitals.diastolic_bp || "-"
-        }`;
-    }, [
-        vitals.systolic_bp,
-        vitals.diastolic_bp,
-    ]);
+    const recordedAtLabel = useMemo(() => {
+        if (!vitals.recorded_at) return "Not available";
 
-    /* ==========================================================
-       UPDATE FIELD
-    ========================================================== */
+        const date = new Date(vitals.recorded_at);
 
-    function update(
-        field: keyof Vitals,
-        value: string
-    ) {
-        setVitals((prev) => ({
-            ...prev,
-            [field]: value,
-        }));
+        if (Number.isNaN(date.getTime())) return vitals.recorded_at;
 
-        /*
-         * Clear previous messages as soon as
-         * the user starts editing again.
-         */
-
-        setError(null);
-        setSuccess(null);
-    }
-
-    /* ==========================================================
-       SAVE VITALS
-    ========================================================== */
-
-    async function saveVitals() {
-        if (!encounterId) {
-            setError(
-                "A valid encounter ID is required."
-            );
-
-            return;
-        }
-
-        try {
-            setSaving(true);
-
-            setError(null);
-
-            setSuccess(null);
-
-            /*
-             * Convert numeric fields to numbers where
-             * values have been entered.
-             */
-
-            const payload = {
-                encounter: encounterId,
-
-                temperature:
-                    vitals.temperature === ""
-                        ? null
-                        : Number(
-                              vitals.temperature
-                          ),
-
-                pulse_rate:
-                    vitals.pulse_rate === ""
-                        ? null
-                        : Number(
-                              vitals.pulse_rate
-                          ),
-
-                respiratory_rate:
-                    vitals.respiratory_rate === ""
-                        ? null
-                        : Number(
-                              vitals.respiratory_rate
-                          ),
-
-                systolic_bp:
-                    vitals.systolic_bp === ""
-                        ? null
-                        : Number(
-                              vitals.systolic_bp
-                          ),
-
-                diastolic_bp:
-                    vitals.diastolic_bp === ""
-                        ? null
-                        : Number(
-                              vitals.diastolic_bp
-                          ),
-
-                spo2:
-                    vitals.spo2 === ""
-                        ? null
-                        : Number(vitals.spo2),
-
-                weight:
-                    vitals.weight === ""
-                        ? null
-                        : Number(
-                              vitals.weight
-                          ),
-
-                height:
-                    vitals.height === ""
-                        ? null
-                        : Number(
-                              vitals.height
-                          ),
-
-                blood_sugar:
-                    vitals.blood_sugar === ""
-                        ? null
-                        : Number(
-                              vitals.blood_sugar
-                          ),
-
-                pain_score:
-                    vitals.pain_score === ""
-                        ? null
-                        : Number(
-                              vitals.pain_score
-                          ),
-
-                chief_complaint:
-                    vitals.chief_complaint,
-
-                allergies:
-                    vitals.allergies,
-
-                nurse_notes:
-                    vitals.nurse_notes,
-            };
-
-            const data = await fetchWithAuth(
-                `/clinical/vitals/`,
-                {
-                    method: "POST",
-
-                    headers: {
-                        "Content-Type":
-                            "application/json",
-                    },
-
-                    body: JSON.stringify(payload),
-                }
-            );
-
-            /*
-             * If backend returns the saved object,
-             * update the UI with the returned values.
-             */
-
-            if (data) {
-                setVitals((prev) => ({
-                    ...prev,
-                    ...data,
-                }));
-            }
-
-            setSuccess(
-                "Vital signs saved successfully."
-            );
-        } catch (err) {
-            console.error(
-                "Failed to save vitals:",
-                err
-            );
-
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Failed to save vital signs."
-            );
-        } finally {
-            setSaving(false);
-        }
-    }
-
-    /* ==========================================================
-       LOADING STATE
-    ========================================================== */
+        return date.toLocaleString();
+    }, [vitals.recorded_at]);
 
     if (loading) {
         return (
-            <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
-
+            <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b p-6">
-
-                    <div>
-                        <h2 className="text-xl font-bold text-slate-900">
-                            Vital Signs
-                        </h2>
-
-                        <p className="mt-1 text-sm text-slate-500">
-                            Nursing assessment and physiological observations.
-                        </p>
-                    </div>
-
+                    <h2 className="text-xl font-bold text-slate-900">
+                        Triage Vital Signs
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                        Read-only nursing observations.
+                    </p>
                 </div>
-
-                <div className="flex min-h-[220px] items-center justify-center p-6">
-
+                <div className="flex min-h-[180px] items-center justify-center p-6">
                     <div className="text-center">
-
                         <Loader2
-                            size={32}
+                            size={30}
                             className="mx-auto animate-spin text-blue-600"
                         />
-
                         <p className="mt-3 text-sm text-slate-500">
-                            Loading vital signs...
+                            Loading recorded observations...
                         </p>
-
                     </div>
-
                 </div>
-
-            </div>
+            </section>
         );
     }
 
-    /* ==========================================================
-       MAIN UI
-    ========================================================== */
-
     return (
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
-
-            {/* ==================================================
-                HEADER
-            ================================================== */}
-
+        <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b p-6">
-
-                <div className="flex items-center justify-between gap-4">
-
+                <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-
                         <h2 className="text-xl font-bold text-slate-900">
-                            Vital Signs
+                            Triage Vital Signs
                         </h2>
-
                         <p className="mt-1 text-sm text-slate-500">
                             Nursing assessment and physiological observations.
+                            These records are read-only during doctor consultation.
                         </p>
-
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={saveVitals}
-                        disabled={saving}
-                        className={`flex items-center gap-2 rounded-xl px-5 py-2.5 font-medium text-white transition ${
-                            saving
-                                ? "cursor-not-allowed bg-slate-400"
-                                : "bg-blue-600 hover:bg-blue-700"
-                        }`}
-                    >
-
-                        {saving ? (
-                            <Loader2
-                                size={18}
-                                className="animate-spin"
-                            />
-                        ) : (
-                            <Save size={18} />
-                        )}
-
-                        {saving
-                            ? "Saving..."
-                            : "Save Vitals"}
-
-                    </button>
-
+                    <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800">
+                        <ClipboardList size={15} />
+                        Read-only triage record
+                    </span>
                 </div>
-
             </div>
-
-            {/* ==================================================
-                ERROR MESSAGE
-            ================================================== */}
 
             {error && (
                 <div className="mx-6 mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-
                     <AlertCircle
                         size={20}
                         className="mt-0.5 shrink-0 text-red-600"
                     />
-
                     <div className="text-sm text-red-700">
-
-                        <div className="font-semibold">
-                            Unable to save/load vitals
-                        </div>
-
-                        <div className="mt-1">
-                            {error}
-                        </div>
-
+                        <p className="font-semibold">
+                            Unable to load triage observations
+                        </p>
+                        <p className="mt-1">{error}</p>
                     </div>
-
-                    <button
-                        type="button"
-                        onClick={() =>
-                            setError(null)
-                        }
-                        className="ml-auto text-sm font-medium text-red-600 hover:text-red-800"
-                    >
-                        Dismiss
-                    </button>
-
                 </div>
             )}
 
-            {/* ==================================================
-                SUCCESS MESSAGE
-            ================================================== */}
-
-            {success && (
-                <div className="mx-6 mt-6 flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
-
-                    <CheckCircle2
-                        size={20}
-                        className="text-green-600"
-                    />
-
-                    <span className="text-sm font-medium text-green-700">
-                        {success}
-                    </span>
-
+            {!error && !hasRecord && (
+                <div className="m-6 rounded-xl border border-slate-200 bg-slate-50 p-5">
+                    <p className="font-medium text-slate-700">
+                        No triage observations have been recorded for this encounter.
+                    </p>
+                    <p className="mt-1 text-sm text-slate-500">
+                        The nurse can record observations from the separate triage workspace.
+                    </p>
                 </div>
             )}
 
-            {/* ==================================================
-                VITAL INPUTS
-            ================================================== */}
-
-            <div className="grid gap-6 p-6 md:grid-cols-2 xl:grid-cols-4">
-
-                <Field
-                    icon={
-                        <Thermometer size={18} />
-                    }
-                    label="Temperature °C"
-                    type="number"
-                    step="0.1"
-                    value={
-                        vitals.temperature
-                    }
-                    onChange={(value) =>
-                        update(
-                            "temperature",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Heart size={18} />
-                    }
-                    label="Pulse Rate (bpm)"
-                    type="number"
-                    value={
-                        vitals.pulse_rate
-                    }
-                    onChange={(value) =>
-                        update(
-                            "pulse_rate",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Wind size={18} />
-                    }
-                    label="Respiratory Rate"
-                    type="number"
-                    value={
-                        vitals.respiratory_rate
-                    }
-                    onChange={(value) =>
-                        update(
-                            "respiratory_rate",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Droplets size={18} />
-                    }
-                    label="SpO₂ (%)"
-                    type="number"
-                    step="0.1"
-                    value={vitals.spo2}
-                    onChange={(value) =>
-                        update(
-                            "spo2",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Activity size={18} />
-                    }
-                    label="Systolic BP (mmHg)"
-                    type="number"
-                    value={
-                        vitals.systolic_bp
-                    }
-                    onChange={(value) =>
-                        update(
-                            "systolic_bp",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Activity size={18} />
-                    }
-                    label="Diastolic BP (mmHg)"
-                    type="number"
-                    value={
-                        vitals.diastolic_bp
-                    }
-                    onChange={(value) =>
-                        update(
-                            "diastolic_bp",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Weight size={18} />
-                    }
-                    label="Weight (kg)"
-                    type="number"
-                    step="0.1"
-                    value={vitals.weight}
-                    onChange={(value) =>
-                        update(
-                            "weight",
-                            value
-                        )
-                    }
-                />
-
-                <Field
-                    icon={
-                        <Ruler size={18} />
-                    }
-                    label="Height (cm)"
-                    type="number"
-                    step="0.1"
-                    value={vitals.height}
-                    onChange={(value) =>
-                        update(
-                            "height",
-                            value
-                        )
-                    }
-                />
-
-            </div>
-
-            {/* ==================================================
-                ADDITIONAL NURSING INFORMATION
-            ================================================== */}
-
-            <div className="border-t p-6">
-
-                <h3 className="mb-5 text-lg font-semibold text-slate-800">
-                    Additional Assessment
-                </h3>
-
-                <div className="grid gap-6 md:grid-cols-2">
-
-                    <Field
-                        label="Blood Sugar"
-                        type="number"
-                        step="0.1"
-                        value={
-                            vitals.blood_sugar
-                        }
-                        onChange={(value) =>
-                            update(
-                                "blood_sugar",
-                                value
-                            )
-                        }
-                    />
-
-                    <Field
-                        label="Pain Score (0–10)"
-                        type="number"
-                        min="0"
-                        max="10"
-                        value={
-                            vitals.pain_score
-                        }
-                        onChange={(value) =>
-                            update(
-                                "pain_score",
-                                value
-                            )
-                        }
-                    />
-
-                    <div>
-                        <label className="mb-2 block text-sm font-medium text-slate-600">
-                            Chief Complaint
-                        </label>
-
-                        <input
+            {hasRecord && (
+                <>
+                    <div className="grid gap-4 border-b p-6 sm:grid-cols-2">
+                        <Metadata
+                            icon={<UserRound size={17} />}
+                            label="Recorded by"
                             value={
-                                vitals.chief_complaint
+                                vitals.recorded_by_name ||
+                                (vitals.recorded_by
+                                    ? `User ID ${vitals.recorded_by}`
+                                    : "Recorder not available")
                             }
-                            onChange={(e) =>
-                                update(
-                                    "chief_complaint",
-                                    e.target.value
-                                )
-                            }
-                            className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                            placeholder="Enter chief complaint..."
+                        />
+                        <Metadata
+                            icon={<Clock size={17} />}
+                            label="Recorded at"
+                            value={recordedAtLabel}
                         />
                     </div>
 
-                    <div>
-                        <label className="mb-2 block text-sm font-medium text-slate-600">
-                            Allergies
-                        </label>
-
-                        <input
-                            value={
-                                vitals.allergies
-                            }
-                            onChange={(e) =>
-                                update(
-                                    "allergies",
-                                    e.target.value
-                                )
-                            }
-                            className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                            placeholder="Known allergies..."
+                    <div className="grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-4">
+                        <Observation
+                            icon={<Thermometer size={18} />}
+                            label="Temperature"
+                            value={vitals.temperature}
+                            unit="?C"
+                        />
+                        <Observation
+                            icon={<Heart size={18} />}
+                            label="Pulse rate"
+                            value={vitals.pulse_rate}
+                            unit="bpm"
+                        />
+                        <Observation
+                            icon={<Wind size={18} />}
+                            label="Respiratory rate"
+                            value={vitals.respiratory_rate}
+                            unit="/min"
+                        />
+                        <Observation
+                            icon={<Droplets size={18} />}
+                            label="SpO2"
+                            value={vitals.spo2}
+                            unit="%"
+                        />
+                        <Observation
+                            icon={<Activity size={18} />}
+                            label="Systolic BP"
+                            value={vitals.systolic_bp}
+                            unit="mmHg"
+                        />
+                        <Observation
+                            icon={<Activity size={18} />}
+                            label="Diastolic BP"
+                            value={vitals.diastolic_bp}
+                            unit="mmHg"
+                        />
+                        <Observation
+                            icon={<Weight size={18} />}
+                            label="Weight"
+                            value={vitals.weight}
+                            unit="kg"
+                        />
+                        <Observation
+                            icon={<Ruler size={18} />}
+                            label="Height"
+                            value={vitals.height}
+                            unit="cm"
+                        />
+                        <Observation
+                            label="Blood sugar"
+                            value={vitals.blood_sugar}
+                        />
+                        <Observation
+                            label="Pain score"
+                            value={vitals.pain_score}
+                            unit="/10"
                         />
                     </div>
 
-                </div>
+                    <div className="border-t p-6">
+                        <h3 className="mb-4 text-lg font-semibold text-slate-800">
+                            Nursing Assessment
+                        </h3>
 
-                <div className="mt-6">
+                        <div className="grid gap-4 md:grid-cols-2">
+                            <TextObservation
+                                label="Chief complaint"
+                                value={vitals.chief_complaint}
+                            />
+                            <TextObservation
+                                label="Allergies"
+                                value={vitals.allergies}
+                            />
+                        </div>
 
-                    <label className="mb-2 block text-sm font-medium text-slate-600">
-                        Nursing Notes
-                    </label>
+                        <div className="mt-4">
+                            <TextObservation
+                                label="Nursing notes"
+                                value={vitals.nurse_notes}
+                            />
+                        </div>
+                    </div>
 
-                    <textarea
-                        rows={4}
-                        value={
-                            vitals.nurse_notes
-                        }
-                        onChange={(e) =>
-                            update(
-                                "nurse_notes",
-                                e.target.value
-                            )
-                        }
-                        className="w-full rounded-xl border border-slate-300 p-4 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                        placeholder="Additional nursing observations..."
-                    />
-
-                </div>
-
-            </div>
-
-            {/* ==================================================
-                CALCULATED SUMMARY
-            ================================================== */}
-
-            <div className="grid gap-6 border-t p-6 md:grid-cols-3">
-
-                <Summary
-                    title="BMI"
-                    value={bmi || "-"}
-                />
-
-                <Summary
-                    title="WHO Classification"
-                    value={bmiCategory}
-                />
-
-                <Summary
-                    title="Blood Pressure"
-                    value={bloodPressure}
-                />
-
-            </div>
-
-        </div>
+                    <div className="grid gap-4 border-t p-6 md:grid-cols-3">
+                        <Summary title="BMI" value={bmi || "-"} />
+                        <Summary
+                            title="BMI classification"
+                            value={bmiCategory}
+                        />
+                        <Summary
+                            title="Blood pressure"
+                            value={bloodPressure}
+                        />
+                    </div>
+                </>
+            )}
+        </section>
     );
 }
 
-/* ============================================================
-   FIELD COMPONENT
-============================================================ */
-
-interface FieldProps {
-    icon?: React.ReactNode;
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-    type?: string;
-    step?: string;
-    min?: string;
-    max?: string;
-}
-
-function Field({
+function Metadata({
     icon,
     label,
     value,
-    onChange,
-    type = "text",
-    step,
-    min,
-    max,
-}: FieldProps) {
+}: {
+    icon: React.ReactNode;
+    label: string;
+    value: string;
+}) {
     return (
-        <div>
-
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-600">
-
-                {icon}
-
-                <span>
+        <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-4">
+            <span className="mt-0.5 text-slate-500">{icon}</span>
+            <div className="min-w-0">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     {label}
-                </span>
-
+                </p>
+                <p className="mt-1 break-words text-sm font-semibold text-slate-800">
+                    {value}
+                </p>
             </div>
-
-            <input
-                type={type}
-                step={step}
-                min={min}
-                max={max}
-                value={value ?? ""}
-                onChange={(e) =>
-                    onChange(
-                        e.target.value
-                    )
-                }
-                className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-
         </div>
     );
 }
 
-/* ============================================================
-   SUMMARY COMPONENT
-============================================================ */
-
-interface SummaryProps {
-    title: string;
+function Observation({
+    icon,
+    label,
+    value,
+    unit,
+}: {
+    icon?: React.ReactNode;
+    label: string;
     value: string;
+    unit?: string;
+}) {
+    return (
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-slate-500">
+                {icon}
+                <span>{label}</span>
+            </div>
+            <p className="mt-2 text-xl font-bold text-slate-900">
+                {value || "?"}
+                {value && unit ? (
+                    <span className="ml-1 text-sm font-medium text-slate-500">
+                        {unit}
+                    </span>
+                ) : null}
+            </p>
+        </div>
+    );
+}
+
+function TextObservation({
+    label,
+    value,
+}: {
+    label: string;
+    value: string;
+}) {
+    return (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-sm font-medium text-slate-500">{label}</p>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-800">
+                {value || "Not recorded"}
+            </p>
+        </div>
+    );
 }
 
 function Summary({
     title,
     value,
-}: SummaryProps) {
+}: {
+    title: string;
+    value: string;
+}) {
     return (
         <div className="rounded-xl bg-slate-50 p-4">
-
-            <div className="text-sm text-slate-500">
-                {title}
-            </div>
-
-            <div className="mt-2 text-xl font-bold text-slate-900">
-                {value}
-            </div>
-
+            <p className="text-sm text-slate-500">{title}</p>
+            <p className="mt-2 text-xl font-bold text-slate-900">{value}</p>
         </div>
     );
 }

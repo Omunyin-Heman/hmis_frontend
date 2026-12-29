@@ -1,12 +1,13 @@
 "use client";
 
 import {
+  Suspense,
   FormEvent,
   useEffect,
   useMemo,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   CalendarPlus,
@@ -30,6 +31,7 @@ interface Staff {
   user: number;
   staff_id: string;
   role: string;
+  specialty?: string | null;
   department: number | null;
   phone?: string | null;
   is_active: boolean;
@@ -71,8 +73,10 @@ const initialForm: FormState = {
   payment_status: "pending",
 };
 
-export default function NewAppointmentPage() {
+function NewAppointmentContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const patientIdFromUrl = searchParams.get("patient");
 
   const { create } = useAppointments();
 
@@ -167,17 +171,24 @@ export default function NewAppointmentPage() {
   ========================================================== */
 
   const providers = useMemo(() => {
-    return staff.filter(
-      (member) =>
-        member.is_active &&
-        [
-          "DOCTOR",
-          "NUTRITIONIST",
-        ].includes(
-          member.role?.toUpperCase()
-        )
-    );
+    return staff.filter((member) => member.is_active);
   }, [staff]);
+
+  /* ==========================================================
+   PRESELECT PATIENT FROM URL
+========================================================== */
+
+useEffect(() => {
+  if (!patientIdFromUrl || patients.length === 0) return;
+
+  const patient = patients.find(
+    (item) => item.id === Number(patientIdFromUrl)
+  );
+
+  if (patient) {
+    handlePatientSelect(patient);
+  }
+}, [patientIdFromUrl, patients]);
 
   /* ==========================================================
      FILTER PATIENTS
@@ -638,26 +649,14 @@ export default function NewAppointmentPage() {
                                     6,
                                     "0"
                                   )}`}
+                                {patient.national_id && (<>{" - "}ID: {patient.national_id}</>)}
 
-                                {patient.national_id && (
-                                  <>
-                                    {" "}
-                                    • ID:{" "}
-                                    {
-                                      patient.national_id
-                                    }
-                                  </>
-                                )}
-
-                              </div>
-
-                            </div>
-
-                          </button>
-                        )
-                      )}
-
-                    </div>
+                                  </div>
+                                  </div>
+                                </button>
+                              )
+                            )}
+                          </div>
                   ) : (
                     <div className="absolute left-0 right-0 z-30 mt-2 rounded-xl border border-slate-200 bg-white p-5 text-center shadow-xl">
 
@@ -709,7 +708,7 @@ export default function NewAppointmentPage() {
                           `PT${String(
                             selectedPatient.id
                           ).padStart(6, "0")}`}
-                        {" • "}
+                        {" - "}
                         Database ID:{" "}
                         {selectedPatient.id}
                       </div>
@@ -755,8 +754,8 @@ export default function NewAppointmentPage() {
                     key={provider.id}
                     value={provider.user}
                   >
-                    {provider.staff_id} —{" "}
-                    {provider.role}
+                    {provider.staff_id} - {provider.role === "ORTHOPAEDIC_TRAUMA" ? "Orthopaedic & Trauma" : provider.role.charAt(0).toUpperCase() + provider.role.slice(1).toLowerCase()}{provider.specialty ? ` - ${provider.specialty}` : ""}
+
                   </option>
                 )
               )}
@@ -1079,6 +1078,20 @@ export default function NewAppointmentPage() {
       </form>
 
     </div>
+  );
+}
+
+export default function NewAppointmentPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[400px] items-center justify-center text-slate-600">
+          Loading appointment form...
+        </div>
+      }
+    >
+      <NewAppointmentContent />
+    </Suspense>
   );
 }
 

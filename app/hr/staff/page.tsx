@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -22,21 +22,38 @@ import DashboardLayout from "@/app/components/layout/DashboardLayout";
 
 import {
   getStaff,
+  getUsers,
+  createUser,
   getDepartments,
   createStaff,
   updateStaff,
   deleteStaff,
+  getAccessCatalogue,
+  getUserAccessGrants,
+  createUserAccessGrantsBulk,
+  deleteUserAccessGrant,
+  getCurrentUser,
 } from "@/app/lib/api";
 
 /* ==========================================================
    TYPES
 ========================================================== */
 
+interface SystemUser {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: string;
+  is_active: boolean;
+}
+
 interface StaffMember {
   id: number;
   user: number;
   staff_id: string;
   role: string;
+  specialty: string;
   department?: number | null;
   phone?: string | null;
   is_active: boolean;
@@ -54,6 +71,7 @@ interface StaffFormData {
   user: string;
   staff_id: string;
   role: string;
+  specialty: string;
   department: string;
   phone: string;
   is_active: boolean;
@@ -88,10 +106,13 @@ const ROLE_OPTIONS = [
   },
 ];
 
+const SPECIALTY_OPTIONS = ["General Physician","Paediatrics","Internal Medicine","Dermatology","ENT","Cardiology","Neurology","Psychiatry","Obstetrics & Gynaecology","General Surgery","Orthopaedic Surgery","Urology","Ophthalmology","Emergency Medicine","Family Medicine","Other"];
+
 const EMPTY_FORM: StaffFormData = {
   user: "",
   staff_id: "",
   role: "NURSE",
+  specialty: "",
   department: "",
   phone: "",
   is_active: true,
@@ -229,11 +250,198 @@ function LoadingTable() {
 export default function StaffPage() {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [users, setUsers] = useState<SystemUser[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
+  // Individual user access rights
+  const [accessOpen, setAccessOpen] = useState(false);
+  const [accessTarget, setAccessTarget] = useState<StaffMember | null>(null);
+  const [accessCatalogue, setAccessCatalogue] = useState<Record<string, any>>({});
+  const [accessGrants, setAccessGrants] = useState<any[]>([]);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [accessSaving, setAccessSaving] = useState(false);
+  const [accessError, setAccessError] = useState("");
+  const [selectedAccessModule, setSelectedAccessModule] = useState("");
+  const [selectedAccessActions, setSelectedAccessActions] = useState<string[]>([]);
+  const [currentUserIsSuperuser, setCurrentUserIsSuperuser] = useState(false);
+
+  const openAccessEditor = async (member: StaffMember) => {
+    setAccessTarget(member);
+    setAccessOpen(true);
+    setAccessLoading(true);
+    setAccessError("");
+    setAccessCatalogue({});
+    setAccessGrants([]);
+    setSelectedAccessModule("");
+    setSelectedAccessActions([]);
+    setCurrentUserIsSuperuser(false);
+
+    try {
+      const currentUserResponse = await getCurrentUser().catch(() => null);
+      const currentUser = currentUserResponse?.user ?? currentUserResponse?.data?.user ?? currentUserResponse;
+      const isSuperuser = currentUser?.is_superuser === true;
+      setCurrentUserIsSuperuser(isSuperuser);
+
+      const [catalogueResponse, grantsResponse] = await Promise.all([
+        getAccessCatalogue(),
+        getUserAccessGrants(member.user),
+      ]);
+
+      const rawCatalogue =
+        catalogueResponse?.catalogue ??
+        catalogueResponse?.data ??
+        catalogueResponse ??
+        {};
+
+      const catalogue = Array.isArray(rawCatalogue)
+        ? Object.fromEntries(
+            rawCatalogue.map((moduleDefinition: any) => [
+              moduleDefinition.module,
+              {
+                label: moduleDefinition.label,
+                actions: Object.fromEntries(
+                  (Array.isArray(moduleDefinition.actions)
+                    ? moduleDefinition.actions
+                    : []
+                  ).map((actionDefinition: any) => [
+                    actionDefinition.action,
+                    actionDefinition.label,
+                  ])
+                ),
+              },
+            ])
+          )
+        : rawCatalogue;
+
+      const grants = Array.isArray(grantsResponse)
+        ? grantsResponse
+        : Array.isArray(grantsResponse?.results)
+          ? grantsResponse.results
+          : [];
+
+      setAccessCatalogue(catalogue);
+      setAccessGrants(grants);
+
+      const firstModule = Object.keys(catalogue).find(
+        (key) => isSuperuser || key !== "access_control"
+      );
+
+      if (firstModule) {
+        setSelectedAccessModule(firstModule);
+      }
+    } catch (err: any) {
+      setAccessError(
+        err?.message ||
+        "Unable to load access rights. You may need an access manager or superuser to authorize this action."
+      );
+    } finally {
+      setAccessLoading(false);
+    }
+  };
+
+  const currentModuleActions = Object.entries(
+    accessCatalogue[selectedAccessModule]?.actions ?? {}
+  ) as [string, string][];
+
+  const currentModuleGrantedActions = accessGrants
+    .filter((grant) => grant.module === selectedAccessModule)
+    .map((grant) => grant.action);
+
+  const currentModuleSelectableActions = currentModuleActions
+    .map(([action]) => action)
+    .filter((action) => !currentModuleGrantedActions.includes(action));
+
+  const allSelectableActionsSelected =
+    currentModuleSelectableActions.length > 0 &&
+    currentModuleSelectableActions.every((action) =>
+      selectedAccessActions.includes(action)
+    );
+
+  const handleAddAccessGrantsBulk = async () => {
+    if (!accessTarget || !selectedAccessModule || selectedAccessActions.length === 0) return;
+
+    setAccessSaving(true);
+    setAccessError("");
+
+    try {
+      await createUserAccessGrantsBulk(accessTarget.user, {
+        module: selectedAccessModule,
+        actions: selectedAccessActions,
+      });
+
+      setSelectedAccessActions([]);
+
+      const refreshed = await getUserAccessGrants(accessTarget.user);
+      setAccessGrants(
+        Array.isArray(refreshed)
+          ? refreshed
+          : refreshed?.results ?? refreshed?.data ?? []
+      );
+    } catch (err: any) {
+      setAccessError(err?.message || "The selected access rights could not be added.");
+    } finally {
+      setAccessSaving(false);
+    }
+  };
+  const handleRemoveAccessGrant = async (grantId: number) => {
+    if (!accessTarget) return;
+
+    setAccessSaving(true);
+    setAccessError("");
+
+    try {
+      await deleteUserAccessGrant(accessTarget.user, grantId);
+      setAccessGrants((current) => current.filter((grant) => grant.id !== grantId));
+    } catch (err: any) {
+      setAccessError(err?.message || "The access right could not be revoked.");
+    } finally {
+      setAccessSaving(false);
+    }
+  };
+
+  async function handleCreateUser(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setUserError("");
+
+    if (!userForm.email.trim()) {
+      setUserError("Email is required.");
+      return;
+    }
+
+    if (!userForm.password) {
+      setUserError("Password is required.");
+      return;
+    }
+
+    try {
+      setUserSaving(true);
+      const createdUser = await createUser({
+        email: userForm.email.trim(),
+        first_name: userForm.first_name.trim(),
+        last_name: userForm.last_name.trim(),
+        role: userForm.role,
+        password: userForm.password,
+        is_active: true,
+      });
+
+      setUserModalOpen(false);
+      setUserForm({ email: "", first_name: "", last_name: "", role: "doctor", password: "" });
+      await loadData();
+
+      if (createdUser?.id) {
+        setForm((current) => ({ ...current, user: String(createdUser.id) }));
+        setModalMode("create");
+      }
+    } catch (err) {
+      console.error("System user creation error:", err);
+      setUserError("Unable to create this system user. Please verify the email and try again.");
+    } finally {
+      setUserSaving(false);
+    }
+  }
 
   /* ========================================================
      FILTERS
@@ -261,6 +469,16 @@ export default function StaffPage() {
     useState<StaffFormData>(EMPTY_FORM);
 
   const [formError, setFormError] = useState("");
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [userSaving, setUserSaving] = useState(false);
+  const [userError, setUserError] = useState("");
+  const [userForm, setUserForm] = useState({
+    email: "",
+    first_name: "",
+    last_name: "",
+    role: "doctor",
+    password: "",
+  });
 
   /* ========================================================
      LOAD DATA
@@ -271,10 +489,11 @@ export default function StaffPage() {
       setLoading(true);
       setError("");
 
-      const [staffData, departmentData] =
+      const [staffData, departmentData, userData] =
         await Promise.all([
           getStaff(),
           getDepartments(),
+          getUsers(),
         ]);
 
       const normalizedStaff = Array.isArray(staffData)
@@ -288,6 +507,12 @@ export default function StaffPage() {
 
       setStaff(normalizedStaff);
       setDepartments(normalizedDepartments);
+
+      const normalizedUsers = Array.isArray(userData)
+        ? userData
+        : userData?.results || [];
+
+      setUsers(normalizedUsers);
     } catch (err) {
       console.error("HR staff loading error:", err);
 
@@ -405,6 +630,7 @@ export default function StaffPage() {
       user: String(item.user || ""),
       staff_id: item.staff_id || "",
       role: item.role || "NURSE",
+      specialty: item.specialty || "",
       department: item.department
         ? String(item.department)
         : "",
@@ -485,6 +711,7 @@ export default function StaffPage() {
         user: userId,
         staff_id: form.staff_id.trim(),
         role: form.role,
+        specialty: form.specialty.trim() || null,
         department: form.department
           ? Number(form.department)
           : null,
@@ -613,6 +840,25 @@ export default function StaffPage() {
 
               Refresh
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUserError("");
+                setUserForm({
+                  email: "",
+                  first_name: "",
+                  last_name: "",
+                  role: "doctor",
+                  password: "",
+                });
+                setUserModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            >
+              <Plus size={18} />
+              Add System User
+            </button>
+
 
             <button
               type="button"
@@ -1022,46 +1268,29 @@ export default function StaffPage() {
 
                           </td>
 
-                          {/* PHONE */}
+                          {/* CONTACT */}
 
                           <td className="px-6 py-4">
-
-                            {item.phone ? (
-                              <div className="flex items-center gap-2 text-slate-600">
-
-                                <Phone
-                                  size={15}
-                                  className="text-slate-400"
-                                />
-
-                                {item.phone}
-
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">
-                                No phone
-                              </span>
-                            )}
-
+                            <span className="text-sm text-slate-700">
+                              {item.phone || "—"}
+                            </span>
                           </td>
 
-                          {/* DATE */}
+                          {/* JOINED */}
 
                           <td className="px-6 py-4">
-
-                            <div className="flex items-center gap-2 text-slate-600">
-
-                              <CalendarDays
-                                size={15}
-                                className="text-slate-400"
-                              />
-
-                              {formatDate(
-                                item.date_joined
-                              )}
-
-                            </div>
-
+                            <span className="text-sm text-slate-600">
+                              {item.date_joined
+                                ? new Date(item.date_joined).toLocaleDateString(
+                                    "en-GB",
+                                    {
+                                      day: "2-digit",
+                                      month: "short",
+                                      year: "numeric",
+                                    }
+                                  )
+                                : "—"}
+                            </span>
                           </td>
 
                           {/* STATUS */}
@@ -1111,7 +1340,16 @@ export default function StaffPage() {
                                 />
                               </button>
 
-                              <button
+                                                            <button
+                                type="button"
+                                onClick={() => openAccessEditor(item)}
+                                disabled={!item.user}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:border-violet-200 hover:bg-violet-50 hover:text-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
+                                title={item.user ? "Manage user access rights" : "No linked system user"}
+                              >
+                                <ShieldCheck size={16} />
+                              </button>
+<button
                                 type="button"
                                 onClick={() =>
                                   setDeleteTarget(
@@ -1145,6 +1383,79 @@ export default function StaffPage() {
         )}
 
       </div>
+
+      {userModalOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Add System User</h2>
+                <p className="mt-1 text-sm text-slate-500">Create a login account for a staff member.</p>
+              </div>
+              <button type="button" onClick={() => !userSaving && setUserModalOpen(false)} disabled={userSaving} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50">
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser}>
+              <div className="space-y-4 px-6 py-6">
+
+                {userError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    {userError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">Email <span className="text-red-500">*</span></label>
+                  <input type="email" value={userForm.email} onChange={(event) => setUserForm((current) => ({ ...current, email: event.target.value }))} disabled={userSaving} placeholder="staff@example.com" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100" />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-700">First Name</label>
+                    <input type="text" value={userForm.first_name} onChange={(event) => setUserForm((current) => ({ ...current, first_name: event.target.value }))} disabled={userSaving} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100" />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-700">Last Name</label>
+                    <input type="text" value={userForm.last_name} onChange={(event) => setUserForm((current) => ({ ...current, last_name: event.target.value }))} disabled={userSaving} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">System Role <span className="text-red-500">*</span></label>
+                  <select value={userForm.role} onChange={(event) => setUserForm((current) => ({ ...current, role: event.target.value }))} disabled={userSaving} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100">
+                    <option value="doctor">Doctor</option>
+                    <option value="nurse">Nurse</option>
+                    <option value="lab">Laboratory</option>
+                    <option value="pharmacy">Pharmacy</option>
+                    <option value="radiology">Radiology</option>
+                    <option value="finance">Finance</option>
+                    <option value="claims">Claims</option>
+                    <option value="admin">Administrator</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">Temporary Password <span className="text-red-500">*</span></label>
+                  <input type="password" value={userForm.password} onChange={(event) => setUserForm((current) => ({ ...current, password: event.target.value }))} disabled={userSaving} placeholder="Enter initial password" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100" />
+                  <p className="mt-1.5 text-xs text-slate-400">The user can use this password to sign in.</p>
+                </div>
+
+              </div>
+
+              <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+                <button type="button" onClick={() => setUserModalOpen(false)} disabled={userSaving} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={userSaving} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+                  {userSaving && <RefreshCw size={16} className="animate-spin" />}
+                  Create System User
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ====================================================
           CREATE / EDIT MODAL
@@ -1202,35 +1513,28 @@ export default function StaffPage() {
 
                 <div>
 
-                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                    User ID
-                    <span className="ml-1 text-red-500">
-                      *
-                    </span>
-                  </label>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      System User
+                      <span className="ml-1 text-red-500">*</span>
+                    </label>
 
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.user}
-                    onChange={(event) =>
-                      updateForm(
-                        "user",
-                        event.target.value
-                      )
-                    }
-                    disabled={
-                      saving ||
-                      modalMode === "edit"
-                    }
-                    placeholder="e.g. 1"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-500"
-                  />
+                    <select
+                      value={form.user}
+                      onChange={(event) => updateForm("user", event.target.value)}
+                      disabled={saving || modalMode === "edit"}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="">Select system user...</option>
+                      {users.filter((user) => user.is_active && (modalMode === "edit" || !staff.some((member) => member.user === user.id))).map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {[user.first_name, user.last_name].filter(Boolean).join(" ") || user.email} - {user.role} - {user.email}
+                        </option>
+                      ))}
+                    </select>
 
-                  <p className="mt-1.5 text-xs text-slate-400">
-                    Must reference an existing
-                    system user.
-                  </p>
+                    <p className="mt-1.5 text-xs text-slate-400">
+                      Select an existing system user to create their staff profile.
+                    </p>
 
                 </div>
 
@@ -1335,8 +1639,28 @@ export default function StaffPage() {
                   </div>
 
                 </div>
+                          {/* SPECIALTY */}
+                          <div>
+                            <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                              Specialty
+                            </label>
+                            <select
+                              value={form.specialty}
+                              onChange={(e) =>
+                                setForm({ ...form, specialty: e.target.value })
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                            >
+                              <option value="">Not specified</option>
+                              {SPECIALTY_OPTIONS.map((specialty) => (
+                                <option key={specialty} value={specialty}>
+                                  {specialty}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
 
-                {/* PHONE */}
+                          {/* PHONE */}
 
                 <div>
 
@@ -1520,6 +1844,200 @@ export default function StaffPage() {
         </div>
       )}
 
+      {accessOpen && accessTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">User access rights</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {accessTarget.staff_id} · {
+                    users.find((user) => user.id === accessTarget.user)?.email ??
+                    "Linked system user"
+                  }
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccessOpen(false)}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                title="Close access editor"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-6 p-6">
+              {accessError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  {accessError}
+                </div>
+              )}
+
+              {accessLoading ? (
+                <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
+                  <RefreshCw size={17} className="animate-spin" />
+                  Loading access catalogue and current grants…
+                </div>
+              ) : (
+                <>
+                  <section>
+                    <h3 className="mb-3 text-sm font-bold text-slate-900">Add an access right</h3>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                          Module
+                        </label>
+                        <select
+                          value={selectedAccessModule}
+                          onChange={(event) => {
+                            const nextModule = event.target.value;
+                            setSelectedAccessModule(nextModule);
+                            setSelectedAccessActions([]);
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400"
+                        >
+                          {Object.entries(accessCatalogue)
+                            .filter(([key]) => currentUserIsSuperuser || key !== "access_control")
+                            .map(([key, module]: [string, any]) => (
+                              <option key={key} value={key}>
+                                {module?.label ?? key}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <div className="mb-2 flex items-center justify-between gap-3">
+                          <label className="text-xs font-semibold text-slate-600">
+                            Permitted actions
+                          </label>
+                          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={allSelectableActionsSelected}
+                              disabled={accessSaving || currentModuleSelectableActions.length === 0}
+                              onChange={(event) =>
+                                setSelectedAccessActions(
+                                  event.target.checked ? currentModuleSelectableActions : []
+                                )
+                              }
+                              className="h-4 w-4 rounded border-slate-300"
+                            />
+                            Select all available
+                          </label>
+                        </div>
+
+                        <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                          {currentModuleActions.map(([key, label]) => {
+                            const alreadyGranted = currentModuleGrantedActions.includes(key);
+                            const checked = alreadyGranted || selectedAccessActions.includes(key);
+
+                            return (
+                              <label
+                                key={key}
+                                className={`flex items-start gap-2 rounded-lg px-2 py-2 text-sm ${
+                                  alreadyGranted ? "text-slate-500" : "text-slate-700"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={accessSaving || alreadyGranted}
+                                  onChange={(event) =>
+                                    setSelectedAccessActions((current) =>
+                                      event.target.checked
+                                        ? [...current, key]
+                                        : current.filter((action) => action !== key)
+                                    )
+                                  }
+                                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                                />
+                                <span className="min-w-0 flex-1">{String(label)}</span>
+                                {alreadyGranted && (
+                                  <span className="text-xs font-medium text-emerald-700">
+                                    Already granted
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })}
+                          {currentModuleActions.length === 0 && (
+                            <p className="text-sm text-slate-500">
+                              No actions are available for this module.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleAddAccessGrantsBulk}
+                        disabled={accessSaving || !selectedAccessModule || selectedAccessActions.length === 0}
+                        className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {accessSaving ? "Saving…" : "Grant access"}
+                      </button>
+                    </div>
+                    <p className="mt-2 text-xs leading-5 text-slate-500">
+                      Rights are assigned to this individual user. Existing role, facility,
+                      record-ownership and workflow restrictions remain in force.
+                    </p>
+                  </section>
+
+                  <section>
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-900">Currently assigned rights</h3>
+                      <span className="text-xs text-slate-500">{accessGrants.length} grant(s)</span>
+                    </div>
+
+                    {accessGrants.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">
+                        No individual access rights have been assigned to this user.
+                      </div>
+                    ) : (
+                      <div className="overflow-hidden rounded-xl border border-slate-200">
+                        <div className="divide-y divide-slate-100">
+                          {accessGrants.map((grant) => {
+                            const moduleLabel =
+                              accessCatalogue[grant.module]?.label ?? grant.module;
+                            const actionLabel =
+                              accessCatalogue[grant.module]?.actions?.[grant.action] ?? grant.action;
+
+                            return (
+                              <div key={grant.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold text-slate-800">
+                                    {moduleLabel}
+                                  </p>
+                                  <p className="mt-0.5 text-xs text-slate-500">
+                                    {actionLabel}
+                                    {grant.granted_by_email ? ` · Granted by ${grant.granted_by_email}` : ""}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAccessGrant(grant.id)}
+                                  disabled={accessSaving}
+                                  className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  Revoke
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

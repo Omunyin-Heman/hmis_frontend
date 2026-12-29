@@ -14,11 +14,13 @@ export default function MedicationHistoryCard({
     onStop,
 }: MedicationHistoryCardProps) {
     const statusClass =
-        medication.status === "ACTIVE"
+        medication.status === "DISPENSED"
             ? "bg-green-100 text-green-700"
-            : medication.status === "STOPPED"
+            : medication.status === "PARTIALLY_DISPENSED"
+            ? "bg-blue-100 text-blue-700"
+            : medication.status === "CANCELLED"
             ? "bg-red-100 text-red-700"
-            : "bg-slate-100 text-slate-700";
+            : "bg-amber-100 text-amber-700";
 
     return (
         <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -62,7 +64,7 @@ export default function MedicationHistoryCard({
 
                 <div>
                     <span className="font-medium">Duration:</span>{" "}
-                    {medication.duration} days
+                    {medication.duration_days} days
                 </div>
 
             </div>

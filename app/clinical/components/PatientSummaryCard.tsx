@@ -15,6 +15,27 @@ interface Props {
     patient: any;
 }
 
+function calculateAge(dateOfBirth?: string) {
+    if (!dateOfBirth) return undefined;
+
+    const parts = dateOfBirth.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return undefined;
+
+    const [year, month, day] = parts;
+    const today = new Date();
+
+    let age = today.getFullYear() - year;
+
+    if (
+        today.getMonth() + 1 < month ||
+        (today.getMonth() + 1 === month && today.getDate() < day)
+    ) {
+        age--;
+    }
+
+    return age >= 0 ? `${age} years` : undefined;
+}
+
 export default function PatientSummaryCard({
     patient,
 }: Props) {
@@ -46,7 +67,12 @@ export default function PatientSummaryCard({
                     </div>
 
                     <h3 className="mt-4 text-lg font-bold text-center">
-                        {patient?.full_name || patient?.name || "-"}
+                        {patient?.full_name ||
+                            patient?.name ||
+                            [patient?.first_name, patient?.middle_name, patient?.last_name]
+                                .filter(Boolean)
+                                .join(" ") ||
+                            "-"}
                     </h3>
 
                     <p className="text-sm text-slate-500">
@@ -67,7 +93,7 @@ export default function PatientSummaryCard({
                     <Info
                         icon={<Calendar size={18} />}
                         title="Age"
-                        value={patient?.age}
+                        value={patient?.age ?? calculateAge(patient?.date_of_birth)}
                     />
 
                     <Info

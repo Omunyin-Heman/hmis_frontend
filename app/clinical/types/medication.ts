@@ -12,13 +12,13 @@ export interface CurrentMedication {
 
     frequency: string;
 
-    duration: number;
+    duration_days: number;
 
     quantity: number;
 
     route: string;
 
-    status: "ACTIVE" | "STOPPED" | "COMPLETED";
+    status: "PENDING_PHARMACY" | "PARTIALLY_DISPENSED" | "DISPENSED" | "CANCELLED";
 
     prescribed_at: string;
 

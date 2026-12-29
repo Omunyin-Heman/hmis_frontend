@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 
@@ -480,44 +480,6 @@ export default function DashboardLayout() {
       </section>
 
       {/* ====================================================
-          LIVE OPERATIONS
-      ==================================================== */}
-
-      <section>
-        <h2 className="mb-4 text-2xl font-bold text-slate-800">
-          Live Hospital Operations
-        </h2>
-
-        <div className="grid gap-6 xl:grid-cols-5">
-
-          <LivePatientFlow
-            waiting={18}
-            consulting={12}
-            completed={54}
-          />
-
-          <EmergencyTracker
-            critical={3}
-            stable={9}
-          />
-
-          <WardOccupancy
-            occupied={
-              activeAdmissions
-            }
-            total={120}
-          />
-
-          <StaffOnDuty />
-
-          <WaitingTime
-            minutes={26}
-          />
-
-        </div>
-      </section>
-
-      {/* ====================================================
           AI COMMAND CENTER
       ==================================================== */}
 
@@ -544,102 +506,21 @@ export default function DashboardLayout() {
       </section>
 
       {/* ====================================================
-          HOSPITAL MOVEMENT
+          REALTIME KPIs
       ==================================================== */}
 
       <section>
         <h2 className="mb-4 text-2xl font-bold text-slate-800">
-          Hospital Flow & Movement
+          Realtime Hospital KPIs
         </h2>
 
-        <div className="grid gap-6 xl:grid-cols-5">
-
-          <HospitalMap />
-
-          <PatientMovement />
-
-          <AmbulanceDispatch />
-
-          <DepartmentPerformance />
-
-          <RealtimeKPIs
-            patients={patientsToday}
-            admissions={
-              activeAdmissions
-            }
-            revenue={todayRevenue}
-          />
-
-        </div>
+        <RealtimeKPIs
+          patients={patientsToday}
+          admissions={activeAdmissions}
+          revenue={todayRevenue}
+        />
       </section>
-
-      {/* ====================================================
-          EXECUTIVE ANALYTICS
-      ==================================================== */}
-
-      <section className="space-y-6">
-
-        <h2 className="text-3xl font-bold text-slate-800">
-          Executive Analytics
-        </h2>
-
-        <ExecutiveAnalytics />
-
-        <div className="grid gap-6 xl:grid-cols-4">
-
-          <DoctorPerformance />
-
-          <BedCommandCenter />
-
-          <FinanceExecutive />
-
-          <SHAAnalytics />
-
-        </div>
-
-      </section>
-
-      {/* ====================================================
-          PREDICTIVE AI
-      ==================================================== */}
-
-      <section className="space-y-6">
-
-        <div>
-          <h2 className="text-3xl font-bold text-slate-800">
-            Predictive AI Intelligence
-          </h2>
-
-          <p className="mt-1 text-slate-500">
-            Predictive insights for patient risk,
-            readmission, sepsis, beds and medication.
-          </p>
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-5">
-
-          <AIPatientRisk />
-
-          <AIReadmission />
-
-          <AISepsisMonitor />
-
-          <AIBedPrediction />
-
-          <AIDrugPrediction />
-
-        </div>
-
-      </section>
-
-      {/* ====================================================
-          FOOTER
-      ==================================================== */}
-
-      <div className="border-t border-slate-200 pt-6 text-center text-sm text-slate-500">
-        © 2026 HMIS Enterprise Edition
-      </div>
-
     </div>
+
   );
 }

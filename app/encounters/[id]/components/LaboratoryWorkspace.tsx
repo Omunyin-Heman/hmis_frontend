@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   getLabTests,
@@ -10,28 +10,13 @@ import {
 
 import LaboratoryOrderCard from "./../components/LaboratoryOrderCard";
 import LaboratoryOrderDetails from "./../components/LaboratoryOrderDetails";
+import type { LabOrderDetail } from "./LaboratoryTypes";
 
 interface LabTest {
   id: number;
   name: string;
-  category: string;
-  specimen_type: string;
-}
-
-interface LabOrder {
-  id: number;
-
-  status: string;
-
-  priority: string;
-
-  created_at?: string;
-
-  items?: any[];
-
-  patient_name?: string;
-
-  encounter?: number;
+  category?: string | null;
+  specimen_type?: string | null;
 }
 
 interface Props {
@@ -39,63 +24,116 @@ interface Props {
   encounterId: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function isLabTest(value: unknown): value is LabTest {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.name === "string"
+  );
+}
+
+function isLabOrder(value: unknown): value is LabOrderDetail {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.status === "string" &&
+    typeof value.priority === "string"
+  );
+}
+
+function asList<T>(
+  value: unknown,
+  guard: (item: unknown) => item is T
+): T[] {
+  let items: unknown[] = [];
+
+  if (Array.isArray(value)) {
+    items = value;
+  } else if (isRecord(value) && Array.isArray(value.results)) {
+    items = value.results;
+  }
+
+  return items.filter(guard);
+}
+
 export default function LaboratoryWorkspace({
   patientId,
   encounterId,
 }: Props) {
   const [tests, setTests] = useState<LabTest[]>([]);
-
-  const [orders, setOrders] = useState<LabOrder[]>([]);
-
+  const [orders, setOrders] = useState<LabOrderDetail[]>([]);
   const [selectedOrder, setSelectedOrder] =
-    useState<LabOrder | null>(null);
-
+    useState<LabOrderDetail | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [request, setRequest] = useState({
     priority: "routine",
-
     tests: [] as number[],
   });
 
-  useEffect(() => {
-    loadTests();
+  const loadTests = useCallback(
+    async (active: () => boolean = () => true) => {
+      try {
+        const response: unknown = await getLabTests();
 
-    loadOrders();
-  }, []);
+        if (!active()) return;
 
-  async function loadTests() {
-    try {
-      const data = await getLabTests();
-
-      setTests(data.results ?? data);
-    } catch (error) {
-      console.error(error);
-    }
-  }
-
-  async function loadOrders() {
-    try {
-      const data = await getLabOrders(encounterId);
-
-      const list = data.results ?? data;
-
-      setOrders(list);
-
-      if (list.length) {
-        setSelectedOrder(list[0]);
+        setTests(asList(response, isLabTest));
+      } catch (error) {
+        if (active()) {
+          console.error(error);
+        }
       }
-    } catch (error) {
-      console.error(error);
-    }
-  }
+    },
+    []
+  );
+
+  const loadOrders = useCallback(
+    async (active: () => boolean = () => true) => {
+      try {
+        const response: unknown = await getLabOrders(encounterId);
+
+        if (!active()) return;
+
+        const list = asList(response, isLabOrder);
+
+        setOrders(list);
+        setSelectedOrder(list[0] ?? null);
+      } catch (error) {
+        if (active()) {
+          console.error(error);
+        }
+      }
+    },
+    [encounterId]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+
+    void Promise.resolve().then(() => {
+      void loadTests(() => mounted);
+      void loadOrders(() => mounted);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [loadTests, loadOrders]);
 
   function toggleTest(id: number) {
     setRequest((prev) => ({
       ...prev,
-
       tests: prev.tests.includes(id)
-        ? prev.tests.filter((x) => x !== id)
+        ? prev.tests.filter((testId) => testId !== id)
         : [...prev.tests, id],
     }));
   }
@@ -103,7 +141,6 @@ export default function LaboratoryWorkspace({
   async function saveOrder() {
     if (!request.tests.length) {
       alert("Select at least one test.");
-
       return;
     }
 
@@ -112,11 +149,8 @@ export default function LaboratoryWorkspace({
 
       await createLabOrder({
         patient: patientId,
-
         encounter: encounterId,
-
         priority: request.priority,
-
         items: request.tests.map((id) => ({
           test: id,
         })),
@@ -124,7 +158,6 @@ export default function LaboratoryWorkspace({
 
       setRequest({
         priority: "routine",
-
         tests: [],
       });
 
@@ -133,7 +166,6 @@ export default function LaboratoryWorkspace({
       alert("Laboratory order created.");
     } catch (error) {
       console.error(error);
-
       alert("Unable to create laboratory order.");
     } finally {
       setLoading(false);
@@ -142,17 +174,12 @@ export default function LaboratoryWorkspace({
 
   return (
     <div className="space-y-8">
-
-      {/* CREATE ORDER */}
-
       <div className="rounded-xl border bg-white p-6">
-
         <h2 className="text-2xl font-bold">
           New Laboratory Order
         </h2>
 
         <div className="mt-6">
-
           <label className="mb-2 block font-semibold">
             Priority
           </label>
@@ -160,38 +187,30 @@ export default function LaboratoryWorkspace({
           <select
             className="w-full rounded-lg border p-3"
             value={request.priority}
-            onChange={(e) =>
-              setRequest({
-                ...request,
-                priority: e.target.value,
-              })
+            onChange={(event) =>
+              setRequest((prev) => ({
+                ...prev,
+                priority: event.target.value,
+              }))
             }
           >
             <option value="routine">Routine</option>
-
             <option value="urgent">Urgent</option>
-
             <option value="stat">STAT</option>
-
           </select>
-
         </div>
 
         <div className="mt-6">
-
           <label className="mb-3 block font-semibold">
             Laboratory Tests
           </label>
 
-          <div className="grid md:grid-cols-2 gap-3 max-h-72 overflow-y-auto">
-
+          <div className="grid gap-3 max-h-72 overflow-y-auto md:grid-cols-2">
             {tests.map((test) => (
-
               <label
                 key={test.id}
-                className="flex items-start gap-3 rounded-lg border p-3 hover:bg-gray-50 cursor-pointer"
+                className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 hover:bg-gray-50"
               >
-
                 <input
                   type="checkbox"
                   checked={request.tests.includes(test.id)}
@@ -199,100 +218,64 @@ export default function LaboratoryWorkspace({
                 />
 
                 <div>
-
                   <div className="font-medium">
                     {test.name}
                   </div>
 
                   <div className="text-sm text-gray-500">
-                    {test.category}
+                    {test.category ?? ""}
                   </div>
 
                   <div className="text-xs text-gray-400">
-                    {test.specimen_type}
+                    {test.specimen_type ?? ""}
                   </div>
-
                 </div>
-
               </label>
-
             ))}
-
           </div>
-
         </div>
 
         <div className="mt-6 flex justify-end">
-
           <button
             disabled={loading}
             onClick={saveOrder}
             className="rounded-lg bg-green-700 px-8 py-3 font-semibold text-white hover:bg-green-800 disabled:opacity-50"
           >
-            {loading
-              ? "Saving..."
-              : "Create Laboratory Order"}
+            {loading ? "Saving..." : "Create Laboratory Order"}
           </button>
-
         </div>
-
       </div>
 
-      {/* WORKSPACE */}
-
-      <div className="grid lg:grid-cols-5 gap-6">
-
-        {/* LEFT */}
-
-        <div className="lg:col-span-2 space-y-4 max-h-[700px] overflow-y-auto">
-
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="max-h-[700px] space-y-4 overflow-y-auto lg:col-span-2">
           <h3 className="text-lg font-bold">
             Laboratory Orders
           </h3>
 
           {orders.length === 0 ? (
-
             <div className="rounded-xl border bg-white p-6 text-gray-500">
               No laboratory orders.
             </div>
-
           ) : (
-
             orders.map((order) => (
-
               <LaboratoryOrderCard
                 key={order.id}
                 order={order}
-                selected={
-                  selectedOrder?.id === order.id
-                }
-                onClick={() =>
-                  setSelectedOrder(order)
-                }
+                selected={selectedOrder?.id === order.id}
+                onClick={() => setSelectedOrder(order)}
               />
-
             ))
-
           )}
-
         </div>
 
-        {/* RIGHT */}
-
         <div className="lg:col-span-3">
-
           {selectedOrder && (
-
             <LaboratoryOrderDetails
               orderId={selectedOrder.id}
             />
-
           )}
-
         </div>
-
       </div>
-
     </div>
   );
 }

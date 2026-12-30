@@ -31,56 +31,48 @@ export default function ActiveMedicationCard({
   patientId,
   medications,
 }: Props) {
-  console.log("ACTIVE MEDICATION CARD patientId:", patientId);
+  const [loadedMeds, setLoadedMeds] = useState<{
+    patientId: number;
+    items: Medication[];
+  } | null>(null);
 
-  const [meds, setMeds] = useState<Medication[]>(medications ?? []);
-  const [loading, setLoading] = useState(!medications);
+  const meds =
+    medications ??
+    (loadedMeds?.patientId === patientId ? loadedMeds.items : []);
 
   useEffect(() => {
-    if (medications) {
-      setMeds(medications);
-      setLoading(false);
-      return;
-    }
+    if (medications !== undefined) return;
+
+    let active = true;
 
     async function loadTreatments() {
       try {
-        setLoading(true);
-
-        console.log(
-          "LOADING TREATMENTS FOR PATIENT:",
-          patientId
-        );
-
         const data = await getPatientTreatments(patientId);
-        setMeds(data ?? []);
-      } catch (error) {
-        console.error(
-          "Failed to load patient treatments:",
-          error
-        );
 
-        setMeds([]);
-      } finally {
-        setLoading(false);
+        if (active) {
+          setLoadedMeds({
+            patientId,
+            items: data ?? [],
+          });
+        }
+      } catch (error) {
+        console.error("Failed to load patient treatments:", error);
+
+        if (active) {
+          setLoadedMeds({
+            patientId,
+            items: [],
+          });
+        }
       }
     }
 
-    loadTreatments();
+    void loadTreatments();
+
+    return () => {
+      active = false;
+    };
   }, [patientId, medications]);
-
-  function riskColor(level: string) {
-    switch (level) {
-      case "HIGH":
-        return "bg-red-100 text-red-700";
-
-      case "MEDIUM":
-        return "bg-yellow-100 text-yellow-700";
-
-      default:
-        return "bg-green-100 text-green-700";
-    }
-  }
 
   return (
     <div className="rounded-xl bg-white shadow">

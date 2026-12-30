@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import TimelineItem from "./TimelineItem";
 import TimelineFilters from "./TimelineFilters";
@@ -27,25 +27,35 @@ export default function ClinicalTimeline({
 
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadTimeline();
-  }, [patientId]);
-
-  async function loadTimeline() {
+  const loadTimeline = useCallback(async (active: () => boolean = () => true) => {
     try {
-      setLoading(true);
-
       const data = await getPatientTimeline(patientId);
 
-      setTimeline(data);
+      if (active()) {
+        setTimeline(data);
+      }
     } catch (error) {
       console.error("Failed to load timeline", error);
 
-      setTimeline([]);
+      if (active()) {
+        setTimeline([]);
+      }
     } finally {
-      setLoading(false);
+      if (active()) {
+        setLoading(false);
+      }
     }
-  }
+  }, [patientId]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void Promise.resolve().then(() => loadTimeline(() => mounted));
+
+    return () => {
+      mounted = false;
+    };
+  }, [loadTimeline]);
 
   function getColor(type: string) {
     switch (type) {
@@ -101,7 +111,10 @@ export default function ClinicalTimeline({
         </h2>
 
         <button
-          onClick={loadTimeline}
+          onClick={() => {
+            setLoading(true);
+            void loadTimeline();
+          }}
           className="text-sm text-blue-600 hover:underline"
         >
           Refresh

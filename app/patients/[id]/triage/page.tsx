@@ -17,13 +17,19 @@ export default function TriagePage() {
   const params = useSearchParams();
 
   const encounter = Number(params.get("encounter"));
+  const hasValidEncounter = Number.isInteger(encounter) && encounter > 0;
 
   const [saving, setSaving] = useState(false);
   const [savingAssessment, setSavingAssessment] = useState(false);
   const [assessmentSaved, setAssessmentSaved] = useState(false);
   const [assessmentId, setAssessmentId] = useState<number | null>(null);
-  const [assessmentLoading, setAssessmentLoading] = useState(true);
-  const [assessmentLoadError, setAssessmentLoadError] = useState("");
+  const [assessmentLoadingState, setAssessmentLoadingState] = useState(true);
+  const [assessmentLoadErrorState, setAssessmentLoadErrorState] = useState("");
+  const assessmentLoading = hasValidEncounter && assessmentLoadingState;
+
+  const assessmentLoadError = !hasValidEncounter
+    ? "A valid encounter is required."
+    : assessmentLoadErrorState;
   const [vitalsSaved, setVitalsSaved] = useState(false);
 
   const [doctors, setDoctors] = useState<ActiveDoctor[]>([]);
@@ -78,15 +84,15 @@ export default function TriagePage() {
     return () => {
       mounted = false;
     };
-  }, [encounter]);
+    }, [hasValidEncounter, encounter]);
 
   useEffect(() => {
     let mounted = true;
 
     async function loadNursingAssessment() {
       try {
-        setAssessmentLoading(true);
-        setAssessmentLoadError("");
+        setAssessmentLoadingState(true);
+        setAssessmentLoadErrorState("");
 
         const result = await getNursingAssessment(encounter);
 
@@ -114,28 +120,25 @@ export default function TriagePage() {
       } catch (error) {
         console.error(error);
         if (mounted) {
-          setAssessmentLoadError(
+          setAssessmentLoadErrorState(
             error instanceof Error
               ? error.message
               : "Unable to check for an existing nursing assessment."
           );
         }
       } finally {
-        if (mounted) setAssessmentLoading(false);
+        if (mounted) setAssessmentLoadingState(false);
       }
     }
 
-    if (Number.isInteger(encounter) && encounter > 0) {
+    if (hasValidEncounter) {
       loadNursingAssessment();
-    } else {
-      setAssessmentLoading(false);
-      setAssessmentLoadError("A valid encounter is required.");
     }
 
     return () => {
       mounted = false;
     };
-  }, [encounter]);
+    }, [hasValidEncounter, encounter]);
 
   const [form, setForm] = useState({
     weight: "",

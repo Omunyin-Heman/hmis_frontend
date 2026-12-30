@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { Patient } from "@/app/types/patient";
 
 export default function PatientQuickActions({
   patient,
 }: {
-  patient: any;
+  patient: Patient;
 }) {
   const router = useRouter();
 

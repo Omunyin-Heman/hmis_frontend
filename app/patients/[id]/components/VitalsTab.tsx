@@ -70,21 +70,11 @@ function Detail({
 
 export default function VitalsTab({ patientId }: Props) {
   const [vitals, setVitals] = useState<VitalRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(patientId));
   const [error, setError] = useState<string | null>(null);
 
-  const loadVitals = useCallback(async () => {
-    if (!patientId) {
-      setVitals([]);
-      setLoading(false);
-      setError("Patient ID is unavailable.");
-      return;
-    }
-
+  const loadVitals = useCallback(async (active: () => boolean = () => true) => {
     try {
-      setLoading(true);
-      setError(null);
-
       const data = await getPatientVitalsChart(patientId);
 
       if (!Array.isArray(data)) {
@@ -95,22 +85,42 @@ export default function VitalsTab({ patientId }: Props) {
         return new Date(b.date).getTime() - new Date(a.date).getTime();
       });
 
+      if (!active()) return;
+
+      setError(null);
       setVitals(sorted);
     } catch (err) {
       console.error("Failed to load patient vital history:", err);
+
+      if (!active()) return;
+
       setError(
         err instanceof Error
           ? err.message
           : "Unable to load vital observations."
       );
     } finally {
-      setLoading(false);
+      if (active()) {
+        setLoading(false);
+      }
     }
   }, [patientId]);
 
   useEffect(() => {
-    void loadVitals();
-  }, [loadVitals]);
+    if (!patientId) return;
+
+    let mounted = true;
+
+    void Promise.resolve().then(() => loadVitals(() => mounted));
+
+    return () => {
+      mounted = false;
+    };
+  }, [patientId, loadVitals]);
+
+  const displayError = patientId
+    ? error
+    : "Patient ID is unavailable.";
 
   return (
     <section className="space-y-5">
@@ -126,7 +136,10 @@ export default function VitalsTab({ patientId }: Props) {
 
         <button
           type="button"
-          onClick={() => void loadVitals()}
+          onClick={() => {
+            setLoading(true);
+            void loadVitals();
+          }}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -141,12 +154,15 @@ export default function VitalsTab({ patientId }: Props) {
         </div>
       )}
 
-      {!loading && error && (
+      {!loading && displayError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-5">
-          <p className="text-sm text-red-700">{error}</p>
+          <p className="text-sm text-red-700">{displayError}</p>
           <button
             type="button"
-            onClick={() => void loadVitals()}
+            onClick={() => {
+            setLoading(true);
+            void loadVitals();
+          }}
             className="mt-3 text-sm font-semibold text-red-700 underline"
           >
             Try again

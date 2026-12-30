@@ -1,9 +1,11 @@
 "use client";
 
+import type { Patient } from "@/app/types/patient";
+
 export default function PatientSummaryCard({
   patient,
 }: {
-  patient: any;
+  patient: Patient;
 }) {
   return (
     <div className="rounded-xl bg-white p-6 shadow">

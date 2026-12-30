@@ -47,4 +47,24 @@ export interface Patient {
   created_at?: string;
   updated_at?: string;
 
+  clinical_alerts?: PatientClinicalAlert[];
+  alerts?: string[];
+}
+
+export interface PatientClinicalAlert {
+  id: number;
+  severity: "HIGH" | "MEDIUM" | "LOW";
+  title: string;
+  message: string;
+  created_at?: string;
+}
+
+
+export interface PatientVitalSummary {
+  systolic_bp?: number | string | null;
+  diastolic_bp?: number | string | null;
+  pulse?: number | string | null;
+  temperature?: number | string | null;
+  oxygen_saturation?: number | string | null;
+  bmi?: number | string | null;
 }

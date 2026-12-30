@@ -25,7 +25,7 @@ export default function PatientStats({
       <div className="bg-white rounded-xl shadow p-5">
 
         <p className="text-gray-500 text-sm">
-          Today's Visits
+          Today&apos;s Visits
         </p>
 
         <h2 className="text-3xl font-bold">

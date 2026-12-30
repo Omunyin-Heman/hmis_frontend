@@ -1,7 +1,9 @@
 "use client";
 
-interface Props{
-patient:any;
+import type { Patient } from "@/app/types/patient";
+
+interface Props {
+  patient: Patient;
 }
 
 export default function OverviewTab({patient}:Props){

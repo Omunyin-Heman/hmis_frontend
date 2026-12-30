@@ -11,9 +11,10 @@ import AlertCard from "./AlertCard";
 import PendingLabOrdersCard from "./PendingLabOrdersCard";
 import RadiologySummaryCard from "./RadiologySummaryCard";
 import FollowUpReminderCard from "./FollowUpReminderCard";
+import type { Patient } from "@/app/types/patient";
 
 interface Props {
-  patient: any;
+  patient: Patient;
 }
 
 export default function PatientSummaryDashboard({

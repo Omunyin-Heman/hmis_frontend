@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { Patient } from "@/app/types/patient";
 
 import OverviewTab from "./OverviewTab";
 import VitalsTab from "./VitalsTab";
@@ -14,11 +15,6 @@ import ReferralTab from "./ReferralTab";
 import ProceduresTab from "./ProceduresTab";
 import AttachmentsTab from "./AttachmentsTab";
 
-interface Patient {
-  id: number;
-  [key: string]: any;
-}
-
 interface PatientTabsProps {
   patient: Patient;
 }
@@ -27,23 +23,23 @@ export default function PatientTabs({ patient }: PatientTabsProps) {
   const [active, setActive] = useState("overview");
 
   const tabs = [
-    ["overview", "Overview"],
-    ["vitals", "Vitals"],
-    ["notes", "Clinical Notes"],
-    ["diagnosis", "Diagnosis"],
-    ["treatment", "Treatment"],
-    ["laboratory", "Laboratory"],
-    ["radiology", "Radiology"],
-    ["admission", "Admissions"],
-    ["referral", "Referrals"],
-    ["procedures", "Procedures"],
-    ["attachments", "Attachments"],
-  ];
+    { key: "overview", label: "Overview" },
+    { key: "vitals", label: "Vitals" },
+    { key: "notes", label: "Clinical Notes" },
+    { key: "diagnosis", label: "Diagnosis" },
+    { key: "treatment", label: "Treatment" },
+    { key: "laboratory", label: "Laboratory" },
+    { key: "radiology", label: "Radiology" },
+    { key: "admission", label: "Admissions" },
+    { key: "referral", label: "Referrals" },
+    { key: "procedures", label: "Procedures" },
+    { key: "attachments", label: "Attachments" },
+  ] as const;
 
   return (
     <div className="rounded-xl bg-white shadow">
       <div className="flex overflow-x-auto border-b">
-        {tabs.map(([key, label]) => (
+        {tabs.map(({ key, label }) => (
           <button
             key={key}
             onClick={() => setActive(key)}

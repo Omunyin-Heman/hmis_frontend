@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import { getPatients } from "../lib/api";
@@ -13,63 +13,63 @@ import type { Patient } from "@/app/types/patient";
 
 export default function PatientsPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [filteredPatients, setFilteredPatients] = useState<Patient[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
-  console.log("PatientsPage rendered");
-
   useEffect(() => {
-    console.log("Patients page mounted");
-    loadPatients();
+    let mounted = true;
+
+    async function loadPatients() {
+      try {
+        const data = await getPatients();
+
+        if (mounted) {
+          setPatients(data);
+        }
+      } catch {
+        if (mounted) {
+          setPatients([]);
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadPatients();
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  useEffect(() => {
-    const q = search.toLowerCase();
+  const filteredPatients = useMemo(() => {
+    const query = search.trim().toLowerCase();
 
-    setFilteredPatients(
-      patients.filter((patient) =>
-        [
-          patient.patient_number,
-          patient.first_name,
-          patient.middle_name,
-          patient.last_name,
-          patient.phone,
-          patient.national_id,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(q)
-      )
+    if (!query) {
+      return patients;
+    }
+
+    return patients.filter((patient) =>
+      [
+        patient.patient_number,
+        patient.first_name,
+        patient.middle_name,
+        patient.last_name,
+        patient.phone,
+        patient.national_id,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
     );
-  }, [search, patients]);
-
-async function loadPatients() {
-  console.log("========== PATIENT LOADER ==========");
-  console.log("Access:", localStorage.getItem("access"));
-  console.log("Refresh:", localStorage.getItem("refresh"));
-
-  try {
-    const data = await getPatients();
-
-    console.log("Patients received:", data);
-    console.log("Is array:", Array.isArray(data));
-    console.log("Length:", data.length);
-
-    setPatients(data);
-    setFilteredPatients(data);
-  } catch (err) {
-    console.error("PATIENT ERROR:", err);
-  } finally {
-    setLoading(false);
-  }
-}
+  }, [patients, search]);
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
-
         <div>
           <h1 className="text-3xl font-bold">
             Patient Management

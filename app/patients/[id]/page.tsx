@@ -13,48 +13,60 @@ import PatientSummaryDashboard from "./components/PatientSummaryDashboard";
 import PatientTabs from "./components/PatientTabs";
 import ClinicalTimeline from "./components/timeline/ClinicalTimeline";
 
+interface PatientLoadResult {
+  id: number;
+  patient: Patient | null;
+}
+
 export default function PatientProfilePage() {
   const params = useParams();
-
   const id = Number(params.id);
-  console.log("PATIENT PROFILE PARAMS:", params);
-  console.log("PATIENT PROFILE ID:", id);
+  const hasValidId = Number.isInteger(id) && id > 0;
 
-  const [patient, setPatient] = useState<Patient | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [patientResult, setPatientResult] =
+    useState<PatientLoadResult | null>(null);
 
   useEffect(() => {
-    console.log("PATIENT PROFILE EFFECT RUNNING:", id);
-
-    if (!id || Number.isNaN(id)) {
-      console.log("PATIENT PROFILE INVALID ID:", id);
+    if (!hasValidId) {
       return;
     }
 
-    loadPatient(id);
-  }, [id]);
+    let mounted = true;
 
-  async function loadPatient(patientId: number) {
-    try {
-      setLoading(true);
+    async function loadPatient() {
+      try {
+        const data = await getPatient(id);
 
-      const data = await getPatient(patientId);
-
-      console.log("Patient Loaded:", data);
-
-      setPatient(data);
-    } catch (error) {
-      console.error(error);
-      setPatient(null);
-    } finally {
-      setLoading(false);
+        if (mounted) {
+          setPatientResult({
+            id,
+            patient: data,
+          });
+        }
+      } catch {
+        if (mounted) {
+          setPatientResult({
+            id,
+            patient: null,
+          });
+        }
+      }
     }
-  }
 
-  console.log("PATIENT PAGE STATE:", {
-    loading,
-    patient,
-  });
+    void loadPatient();
+
+    return () => {
+      mounted = false;
+    };
+  }, [id, hasValidId]);
+
+  const loading =
+    hasValidId && patientResult?.id !== id;
+
+  const patient =
+    patientResult?.id === id
+      ? patientResult.patient
+      : null;
 
   if (loading) {
     return (
@@ -82,7 +94,6 @@ export default function PatientProfilePage() {
 
   return (
     <div className="space-y-6 p-6">
-
       <PatientHeader patient={patient} />
 
       <PatientInfo patient={patient} />
@@ -94,7 +105,6 @@ export default function PatientProfilePage() {
       <PatientTabs patient={patient} />
 
       <ClinicalTimeline patientId={patient.id} />
-
     </div>
   );
 }

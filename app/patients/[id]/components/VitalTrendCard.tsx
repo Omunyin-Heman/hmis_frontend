@@ -12,7 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { getPatientVitalsChart } from "@/app/lib/api";
 
@@ -43,50 +43,39 @@ export default function VitalTrendCard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadVitals() {
+  const loadVitals = useCallback(async (active: () => boolean = () => true) => {
     try {
-      setLoading(true);
+      const data = await getPatientVitalsChart(patientId);
+
+      if (!active()) return;
+
       setError(null);
-
-      console.log(
-        "LOADING VITAL TRENDS FOR PATIENT:",
-        patientId
-      );
-
-      const data =
-        await getPatientVitalsChart(patientId);
-
-      console.log(
-        "PATIENT VITAL TRENDS:",
-        data
-      );
-
-      if (Array.isArray(data)) {
-        setVitals(data);
-      } else {
-        setVitals([]);
-      }
+      setVitals(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error(
-        "Failed to load patient vital trends:",
-        err
-      );
+      console.error("Failed to load patient vital trends:", err);
+
+      if (!active()) return;
 
       setVitals([]);
-
-      setError(
-        "Unable to load vital observations."
-      );
+      setError("Unable to load vital observations.");
     } finally {
-      setLoading(false);
+      if (active()) {
+        setLoading(false);
+      }
     }
-  }
+  }, [patientId]);
 
   useEffect(() => {
     if (!patientId) return;
 
-    loadVitals();
-  }, [patientId]);
+    let mounted = true;
+
+    void Promise.resolve().then(() => loadVitals(() => mounted));
+
+    return () => {
+      mounted = false;
+    };
+  }, [patientId, loadVitals]);
 
   /*
    * ======================================================
@@ -143,7 +132,10 @@ export default function VitalTrendCard({
           </div>
 
           <button
-            onClick={loadVitals}
+            onClick={() => {
+              setLoading(true);
+              void loadVitals();
+            }}
             className="flex items-center gap-2 text-sm text-blue-600 hover:underline"
           >
             <RefreshCw size={16} />
@@ -275,7 +267,10 @@ export default function VitalTrendCard({
         </div>
 
         <button
-          onClick={loadVitals}
+          onClick={() => {
+              setLoading(true);
+              void loadVitals();
+            }}
           title="Refresh vitals"
           className="text-blue-700 hover:text-blue-900"
         >

@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { getRadiologyOrder } from "@/app/lib/api";
+import type {
+  RadiologyImage,
+  RadiologyOrder,
+} from "@/app/types/radiology-api";
 
 import RadiologyImageUpload from "./RadiologyImageUpload";
 import RadiologyReportEditor from "./RadiologyReportEditor";
@@ -12,31 +16,82 @@ interface Props {
   orderId: number;
 }
 
-export default function RadiologyOrderDetails({
-  orderId,
-}: Props) {
-  const [order, setOrder] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
-  async function loadOrder() {
+function isRadiologyImage(value: unknown): value is RadiologyImage {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.order === "number" &&
+    typeof value.image === "string"
+  );
+}
+
+function isRadiologyOrder(value: unknown): value is RadiologyOrder {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.study_type === "number" &&
+    typeof value.priority === "string" &&
+    typeof value.status === "string" &&
+    typeof value.clinical_indication === "string"
+  );
+}
+
+function formatDate(value: string | null | undefined, fallback: string) {
+  if (!value) return fallback;
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return fallback;
+
+  return date.toLocaleString();
+}
+
+export default function RadiologyOrderDetails({ orderId }: Props) {
+  const [order, setOrder] = useState<RadiologyOrder | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadOrder = useCallback(async () => {
     try {
       setLoading(true);
+      setError("");
 
-      const data = await getRadiologyOrder(orderId);
+      const data: unknown = await getRadiologyOrder(orderId);
 
-      setOrder(data);
-    } catch (error) {
-      console.error(error);
+      if (!isRadiologyOrder(data)) {
+        throw new Error("The server returned an invalid radiology order.");
+      }
+
+      const images = Array.isArray(data.images)
+        ? data.images.filter(isRadiologyImage)
+        : [];
+
+      setOrder({
+        ...data,
+        images,
+      });
+    } catch (err) {
+      console.error("Unable to load radiology order:", err);
+      setOrder(null);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load radiology order."
+      );
     } finally {
       setLoading(false);
     }
-  }
+  }, [orderId]);
 
   useEffect(() => {
     if (orderId) {
-      loadOrder();
+      void Promise.resolve().then(() => loadOrder());
     }
-  }, [orderId]);
+  }, [orderId, loadOrder]);
 
   if (loading) {
     return (
@@ -49,133 +104,95 @@ export default function RadiologyOrderDetails({
   if (!order) {
     return (
       <div className="rounded-xl border bg-white p-6">
-        Unable to load radiology order.
+        <p className="text-red-600">
+          {error || "Unable to load radiology order."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void loadOrder()}
+          className="mt-3 rounded-lg border px-4 py-2 text-sm hover:bg-gray-50"
+        >
+          Retry
+        </button>
       </div>
     );
   }
 
+  const images = order.images ?? [];
+
   return (
     <div className="space-y-6">
-
-      {/* Order Information */}
-
       <div className="rounded-xl border bg-white p-6">
-
-        <h2 className="text-xl font-bold mb-6">
+        <h2 className="mb-6 text-xl font-bold">
           Radiology Order Details
         </h2>
 
-        <div className="grid md:grid-cols-2 gap-5">
-
+        <div className="grid gap-5 md:grid-cols-2">
           <Info
             label="Study"
-            value={
-              order.study_name ??
-              order.study_type?.name ??
-              "—"
-            }
+            value={order.study_name || `Study #${order.study_type}`}
           />
 
-          <Info
-            label="Priority"
-            value={order.priority ?? "—"}
-          />
+          <Info label="Priority" value={order.priority} />
 
-          <Info
-            label="Status"
-            value={order.status ?? "—"}
-          />
+          <Info label="Status" value={order.status} />
 
           <Info
             label="Patient"
-            value={
-              order.patient_name ??
-              order.patient?.full_name ??
-              "—"
-            }
+            value={order.patient_name || "Unknown Patient"}
           />
 
           <Info
             label="Scheduled"
-            value={
-              order.scheduled_date ??
-              "Not Scheduled"
-            }
+            value={formatDate(order.scheduled_date, "Not Scheduled")}
           />
 
           <Info
             label="Performed"
-            value={
-              order.performed_date ??
-              "Pending"
-            }
+            value={formatDate(order.performed_date, "Pending")}
           />
-
         </div>
 
         <div className="mt-6">
-
-          <div className="font-semibold mb-2">
+          <div className="mb-2 font-semibold">
             Clinical Indication
           </div>
 
           <div className="rounded-lg bg-gray-50 p-4">
-            {order.indication || "None"}
+            {order.clinical_indication || "None provided."}
           </div>
-
         </div>
-
       </div>
-
-      {/* Upload Images */}
 
       <RadiologyImageUpload
         orderId={order.id}
         onUploaded={loadOrder}
       />
 
-      {/* Uploaded Images */}
-
       <div className="rounded-xl border bg-white">
-
         <div className="border-b px-6 py-4">
-
-          <h3 className="font-bold">
-            Uploaded Images
-          </h3>
-
+          <h3 className="font-bold">Uploaded Images</h3>
         </div>
 
-        {order.images?.length ? (
-
+        {images.length > 0 ? (
           <div className="divide-y">
-
-            {order.images.map((image: any) => (
-
+            {images.map((image) => (
               <div
                 key={image.id}
                 className="flex items-center justify-between px-6 py-4"
               >
-
                 <div>
-
                   <div className="font-medium">
                     {image.description || "Radiology Image"}
                   </div>
 
                   <div className="text-sm text-gray-500">
                     Uploaded{" "}
-                    {image.uploaded_at
-                      ? new Date(
-                          image.uploaded_at
-                        ).toLocaleString()
-                      : ""}
+                    {formatDate(image.uploaded_at, "Date unavailable")}
                   </div>
-
                 </div>
 
                 {image.image && (
-
                   <a
                     href={image.image}
                     target="_blank"
@@ -184,37 +201,24 @@ export default function RadiologyOrderDetails({
                   >
                     View Image
                   </a>
-
                 )}
-
               </div>
-
             ))}
-
           </div>
-
         ) : (
-
           <div className="p-8 text-center text-gray-500">
             No images uploaded yet.
           </div>
-
         )}
-
       </div>
 
-      {/* Radiology Report */}
-
-      <RadiologyReportEditor
-        orderId={order.id}
-      />
-
-      {/* Workflow */}
+      <RadiologyReportEditor orderId={order.id} onUpdated={loadOrder} />
 
       <RadiologyWorkflowTimeline
         status={order.status}
+        reportStatus={order.report?.status}
+        hasImages={images.length > 0}
       />
-
     </div>
   );
 }
@@ -228,15 +232,8 @@ function Info({
 }) {
   return (
     <div>
-
-      <div className="text-sm text-gray-500">
-        {label}
-      </div>
-
-      <div className="font-semibold">
-        {value}
-      </div>
-
+      <div className="text-sm text-gray-500">{label}</div>
+      <div className="font-semibold">{value}</div>
     </div>
   );
 }

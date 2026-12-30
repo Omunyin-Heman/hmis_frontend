@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 import {
@@ -10,14 +11,21 @@ import {
   Search,
   Filter,
   ScanLine,
-  ClipboardList,
   Eye,
 } from "lucide-react";
 
 import {
   getRadiologyOrders,
+  getRadiologyStudyTypes,
   getRadiologyImages,
 } from "@/app/lib/api";
+
+import type {
+  RadiologyImage,
+  RadiologyOrder,
+  RadiologyReportStatus,
+  RadiologyStudyType,
+} from "@/app/types/radiology-api";
 
 import RadiologyReportEditor from "@/app/encounters/[id]/components/RadiologyReportEditor";
 
@@ -39,7 +47,10 @@ type Modality =
   | "MRI"
   | "Ultrasound"
   | "Mammography"
-  | "ECG";
+  | "ECG"
+  | "Fluoroscopy"
+  | "Echo"
+  | "Other";
 
 interface ImagingStudy {
   id: number;
@@ -56,6 +67,7 @@ interface ImagingStudy {
   performedDate: string | null;
   scheduledTime: string;
   status: StudyStatus;
+  reportStatus: RadiologyReportStatus | null;
   priority: "Routine" | "Urgent" | "STAT";
 }
 /* ==========================================================
@@ -69,6 +81,9 @@ const MODALITIES: Modality[] = [
   "Ultrasound",
   "Mammography",
   "ECG",
+  "Fluoroscopy",
+  "Echo",
+  "Other",
 ];
 
 /* ==========================================================
@@ -102,10 +117,8 @@ function formatStudyDate(study: ImagingStudy): string {
 }
 
 function isStudyToday(study: ImagingStudy): boolean {
-  const date =
-    study.performedDate ??
-    study.scheduledDate ??
-    study.createdAt;
+  // Today's dashboard queue is based on requests created today.
+  const date = study.createdAt;
 
   if (!date) {
     return false;
@@ -129,36 +142,83 @@ function isStudyToday(study: ImagingStudy): boolean {
 }
 
 /* ==========================================================
-   MODALITY MAPPER
+   API DATA GUARDS AND MODALITY MAPPER
 ========================================================== */
 
-function mapModality(studyName: string | undefined): Modality {
-  const name = (studyName ?? "").toLowerCase();
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-  if (name.includes("ct")) {
-    return "CT";
+function asList(value: unknown): unknown[] {
+  if (Array.isArray(value)) {
+    return value;
   }
 
-  if (name.includes("mri")) {
-    return "MRI";
+  if (isRecord(value) && Array.isArray(value.results)) {
+    return value.results;
   }
 
-  if (
-    name.includes("ultrasound") ||
-    name.includes("sonography")
-  ) {
+  return [];
+}
+
+function isRadiologyStudyType(value: unknown): value is RadiologyStudyType {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.name === "string" &&
+    typeof value.modality === "string"
+  );
+}
+
+function isRadiologyOrder(value: unknown): value is RadiologyOrder {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.study_type === "number" &&
+    typeof value.status === "string"
+  );
+}
+
+function isRadiologyImage(value: unknown): value is RadiologyImage {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.order === "number" &&
+    typeof value.image === "string"
+  );
+}
+
+function mapModality(
+  modality: string | undefined,
+  studyName: string | undefined
+): Modality {
+  const value = (modality ?? "").trim().toLowerCase();
+  const examination = (studyName ?? "").trim().toLowerCase();
+
+  if (value.includes("fluoro")) return "Fluoroscopy";
+  if (value === "echo" || value.includes("echocardi")) return "Echo";
+  if (value.includes("mamm")) return "Mammography";
+  if (value.includes("ultrasound") || value.includes("sonography")) {
     return "Ultrasound";
   }
-
-  if (name.includes("mammography") || name.includes("mammogram")) {
-    return "Mammography";
+  if (value === "ct" || value.includes("computed tomography")) return "CT";
+  if (value === "mri" || value.includes("magnetic resonance")) return "MRI";
+  if (value.includes("ecg") || value.includes("electrocardiogram")) return "ECG";
+  if (value.includes("x-ray") || value.includes("xray") || value === "radiography") {
+    return "X-Ray";
   }
 
-  if (name.includes("ecg") || name.includes("electrocardiogram")) {
+  // Preserve ECG visibility if its study type has not yet been configured.
+  if (examination.includes("ecg") || examination.includes("electrocardiogram")) {
     return "ECG";
   }
 
-  return "X-Ray";
+  // IOPA is a dental X-ray examination, not a separate modality.
+  if (examination.includes("iopa")) {
+    return "X-Ray";
+  }
+
+  return "Other";
 }
 
 /* ==========================================================
@@ -193,7 +253,22 @@ function mapStatus(status: string | undefined): StudyStatus {
    COMPONENT
 ========================================================== */
 
+function formatTime(dateString: string): string {
+  const date = new Date(dateString);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not scheduled";
+  }
+
+  return date.toLocaleTimeString("en-KE", {
+    timeZone: "Africa/Nairobi",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function RadiologyDashboard() {
+  const router = useRouter();
   /* ========================================================
      SEARCH / FILTER
   ======================================================== */
@@ -237,7 +312,7 @@ export default function RadiologyDashboard() {
     useState<ImagingStudy | null>(null);
 
   const [radiologyImages, setRadiologyImages] =
-    useState<any[]>([]);
+    useState<RadiologyImage[]>([]);
 
   const [loadingImages, setLoadingImages] =
     useState(false);
@@ -249,81 +324,54 @@ export default function RadiologyDashboard() {
      LOAD STUDIES
   ======================================================== */
 
-  async function loadStudies() {
+  const loadStudies = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
-      const data = await getRadiologyOrders();
+      const [ordersData, studyTypesData] = await Promise.all([
+        getRadiologyOrders(),
+        getRadiologyStudyTypes(),
+      ]);
 
-      console.log(
-        "RADIOLOGY DASHBOARD ORDERS JSON:",
-        JSON.stringify(data, null, 2)
+      const studyTypes = asList(studyTypesData)
+        .filter(isRadiologyStudyType);
+
+      const studyTypesById = new Map<number, RadiologyStudyType>(
+        studyTypes.map((studyType) => [studyType.id, studyType])
       );
 
-      const results = Array.isArray(data)
-        ? data
-        : data?.results ?? [];
+      const orders = asList(ordersData)
+        .filter(isRadiologyOrder);
 
-      const mappedStudies: ImagingStudy[] =
-        results.map((order: any) => ({
+      const mappedStudies: ImagingStudy[] = orders.map((order) => {
+        const studyType = studyTypesById.get(order.study_type);
+        const report = order.report ?? null;
+
+        return {
           id: order.id,
-
-          encounterId:
-            order.encounter ?? null,
-
-          dicomStudyInstanceUid:
-            order.dicom_study_instance_uid ?? null,
-
-          accessionNumber:
-            `RAD-${String(order.id).padStart(6, "0")}`,
-
-          patientName:
-            order.patient_name ??
-            "Unknown Patient",
-
-          modality:
-            mapModality(order.study_name),
-
-          examination:
-            order.study_name ??
-            "Radiology Examination",
-
-          requestingDepartment:
-            "Not recorded",
-
-          radiologist:
-            order.report?.radiologist_name ??
-            "Not assigned",
-
-          createdAt:
-            order.created_at ?? "",
-
-          scheduledDate:
-            order.scheduled_date ?? null,
-
-          performedDate:
-            order.performed_date ?? null,
-
-          scheduledTime:
-            order.scheduled_date
-              ? formatTime(order.scheduled_date)
-              : "Not scheduled",
-
-          status:
-            mapStatus(order.status),
-
+          encounterId: order.encounter ?? null,
+          dicomStudyInstanceUid: order.dicom_study_instance_uid ?? null,
+          accessionNumber: `RAD-${String(order.id).padStart(6, "0")}`,
+          patientName: order.patient_name ?? "Unknown Patient",
+          modality: mapModality(studyType?.modality, order.study_name ?? studyType?.name),
+          examination: order.study_name ?? studyType?.name ?? "Radiology Examination",
+          requestingDepartment: "Not recorded",
+          radiologist: report?.radiologist_name ?? "Not assigned",
+          createdAt: order.created_at ?? "",
+          scheduledDate: order.scheduled_date ?? null,
+          performedDate: order.performed_date ?? null,
+          scheduledTime: order.scheduled_date
+            ? formatTime(order.scheduled_date)
+            : "Not scheduled",
+          status: mapStatus(order.status),
+          reportStatus: report?.status ?? null,
           priority:
-            order.priority === "Urgent" ||
-            order.priority === "STAT"
+            order.priority === "Urgent" || order.priority === "STAT"
               ? order.priority
               : "Routine",
-        }));
-
-      console.log(
-        "MAPPED RADIOLOGY STUDIES:",
-        JSON.stringify(mappedStudies, null, 2)
-      );
+        };
+      });
 
       setStudies(mappedStudies);
     } catch (err) {
@@ -340,32 +388,15 @@ export default function RadiologyDashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
   /* ========================================================
      INITIAL LOAD
   ======================================================== */
 
   useEffect(() => {
-    loadStudies();
-  }, []);
-
-  /* ========================================================
-     FORMAT TIME
-  ======================================================== */
-
-  function formatTime(dateString: string): string {
-    const date = new Date(dateString);
-
-    if (Number.isNaN(date.getTime())) {
-      return "Not scheduled";
-    }
-
-    return date.toLocaleTimeString("en-KE", {
-      timeZone: "Africa/Nairobi",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
+    void Promise.resolve().then(() => loadStudies());
+  }, [loadStudies]);
 
   /* ========================================================
      OPEN REPORT
@@ -400,8 +431,7 @@ export default function RadiologyDashboard() {
       return;
     }
 
-    window.location.href =
-      `/encounters/${study.encounterId}`;
+    router.push(`/encounters/${study.encounterId}`);
   }
 
   /* ========================================================
@@ -447,9 +477,7 @@ export default function RadiologyDashboard() {
         await getRadiologyImages(study.id);
 
       setRadiologyImages(
-        Array.isArray(images)
-          ? images
-          : images?.results ?? []
+        asList(images).filter(isRadiologyImage)
       );
     } catch (err) {
       console.error(
@@ -540,17 +568,17 @@ export default function RadiologyDashboard() {
     return {
       totalStudies: today.length,
 
-      pending: studies.filter(
+      pending: today.filter(
         (study) =>
           study.status === "Pending"
       ).length,
 
-      inProgress: studies.filter(
+      inProgress: today.filter(
         (study) =>
           study.status === "In Progress"
       ).length,
 
-      completed: studies.filter(
+      completed: today.filter(
         (study) =>
           study.status === "Completed" ||
           study.status === "Reported" ||
@@ -714,6 +742,18 @@ export default function RadiologyDashboard() {
                   ECG
                 </option>
 
+                <option value="Fluoroscopy">
+                  Fluoroscopy
+                </option>
+
+                <option value="Echo">
+                  Echo
+                </option>
+
+                <option value="Other">
+                  Other
+                </option>
+
               </select>
 
             </div>
@@ -819,8 +859,8 @@ export default function RadiologyDashboard() {
           </h2>
 
           <p className="mt-1 text-slate-500">
-            Workload and queue information based on currently
-            recorded radiology studies.
+            Modality cards show all recorded studies. Dashboard KPIs and the imaging queue show requests recorded today.
+            IOPA and other dental examinations are listed under X-Ray.
           </p>
 
         </div>
@@ -849,15 +889,6 @@ export default function RadiologyDashboard() {
                   study.status === "Verified"
               ).length;
 
-            const hasTatData =
-              modalityStudies.some(
-                (study) =>
-                  Boolean(
-                    study.performedDate &&
-                    study.createdAt
-                  )
-              );
-
             return (
               <ModalityCard
                 key={modality}
@@ -871,11 +902,7 @@ export default function RadiologyDashboard() {
                 }
                 queue={queue}
                 completed={completed}
-                tat={
-                  hasTatData
-                    ? "Available"
-                    : "Not available"
-                }
+                tat="Not available"
                 utilization={null}
                 status={
                   modalityStudies.length > 0
@@ -968,7 +995,7 @@ export default function RadiologyDashboard() {
             <div>
 
               <h2 className="text-xl font-bold">
-                Today's Imaging Queue
+                Today&apos;s Imaging Queue
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
@@ -1228,15 +1255,15 @@ export default function RadiologyDashboard() {
         />
 
         <QueueSummaryCard
-          title="Being Reported"
+          title="Awaiting Report"
           value={
             todayStudies.filter(
               (study) =>
-                study.status === "Completed" ||
-                study.status === "Reported"
+                study.status === "Completed" &&
+                (study.reportStatus === null || study.reportStatus === "Draft")
             ).length
           }
-          description="Completed studies awaiting reporting or review."
+          description="Completed examinations without a final report."
         />
 
         <QueueSummaryCard
@@ -1244,10 +1271,10 @@ export default function RadiologyDashboard() {
           value={
             todayStudies.filter(
               (study) =>
-                study.status === "Reported"
+                study.reportStatus === "Final"
             ).length
           }
-          description="Studies currently marked as reported."
+          description="Final reports awaiting verification."
         />
 
         <QueueSummaryCard
